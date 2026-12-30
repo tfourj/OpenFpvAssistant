@@ -306,7 +306,10 @@ class App:
         return self.storage()
 
     def settings(self):
-        return self._settings.get()
+        values = self._settings.get()
+        test = about.is_test()
+        # A test build does not look for updates on its own. The saved choice stays for other builds.
+        return values | {"updates": values["updates"] and not test, "test": test}
 
     def set_option(self, name, value):
         self._settings.set(name, value == "on")

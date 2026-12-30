@@ -1478,7 +1478,7 @@ const openRelease = version => api(`release/open/${version}`, "POST");
 let foundRelease = null;
 
 async function releaseRows() {
-  const { updates, beta } = await api("settings");
+  const { updates, beta, test } = await api("settings");
   const status = settingValue(foundRelease ? `${foundRelease} is available` : "", foundRelease ? "good" : "");
   const actions = make("span", { className: "actions" });
   const check = make("button", { textContent: "Check now" });
@@ -1505,7 +1505,7 @@ async function releaseRows() {
   const version = make("span", { className: "grow", textContent: $("version").textContent });
   return [
     make("li", { className: "row" }, version, status, actions),
-    optionRow("updates", "Check on start", updates),
+    test ? row("Check on start", "Off in test builds") : optionRow("updates", "Check on start", updates),
     optionRow("beta", "Include beta versions", beta),
   ];
 }

@@ -9,6 +9,8 @@ from . import __version__
 FOLDER = os.path.dirname(os.path.abspath(__file__))
 # Written into packaged apps, which have no git folder.
 FILE = os.path.join(FOLDER, "commit.txt")
+# Only in apps that GitHub Actions built without a version tag.
+TEST_FILE = os.path.join(FOLDER, "test-build.txt")
 
 
 def _git(*args):
@@ -32,5 +34,9 @@ def commit():
     return found[:7] if re.fullmatch("[0-9a-f]{7,64}", found) else None
 
 
+def is_test():
+    return os.path.exists(TEST_FILE)
+
+
 def label():
-    return " · ".join(filter(None, (f"v{__version__}", commit())))
+    return " · ".join(filter(None, (f"v{__version__}", commit(), "test build" if is_test() else None)))
