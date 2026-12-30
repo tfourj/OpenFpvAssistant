@@ -8,8 +8,11 @@ from collections import deque
 KEPT = 2000
 MAX_TEXT = 2000
 # Only these messages show their contents. Others can hold a serial number or user ID.
-OPEN = {(0x00, 0x01): "version", (0x00, 0x4F): "installed release"}
-NAMES = OPEN | {(0x00, 0x32): "activation"}
+OPEN = {(0x00, 0x01): "version", (0x00, 0x4F): "installed release", (0x00, 0x42): "update progress"}
+NAMES = OPEN | {
+    (0x00, 0x32): "activation", (0x00, 0x07): "enter update", (0x00, 0x08): "prepare update",
+    (0x00, 0x0A): "check update", (0x00, 0x0B): "restart", (0x00, 0x41): "update control",
+}
 SHOWN_BYTES = 26
 
 _lock = threading.Lock()
