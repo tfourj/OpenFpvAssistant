@@ -108,6 +108,7 @@
   li:last-child { padding-bottom: 0; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
   .row .grow { flex: 1 1 200px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .version { font-weight: 600; font-variant-numeric: tabular-nums; }
   .muted { color: var(--muted); }
   .notes { margin: 6px 0 0; white-space: pre-line; color: var(--muted); max-width: 65ch; }
@@ -211,6 +212,9 @@ let shown = null;
 let previous = null;
 let connected = null;
 let downloading = false;
+// Versions of the open product on this computer and whether each one is complete.
+let saved = {};
+let showLabel = "";
 let accountSource = null;
 let activationTurn = 0;
 const closedActivations = new Set();
@@ -465,12 +469,14 @@ function updateButton(text, path, values, className = "") {
 
 async function followUpdate(job) {
   const turn = ++updateTurn;
+  if (job.state !== "running") refreshSaved();
   while (job.state === "running") {
     showUpdateProgress(job);
     await new Promise(resolve => setTimeout(resolve, 400));
     try { job = await api("update"); }
     catch { /* Keep the last step, the goggles go on without the app. */ }
     if (turn !== updateTurn) return;
+    if (job.state !== "running") refreshSaved();
   }
   if (job.state === "confirm") {
     const cancel = updateButton("Cancel", "cancel");
@@ -527,7 +533,10 @@ async function loadFirmware(id, device) {
   $("firmware").replaceChildren(make("p", { className: "empty", textContent: "Loading firmware…" }));
   let content;
   try {
-    const { releases } = await api(`firmware/${id}`);
+    const [{ releases }, downloads] = await Promise.all([api(`firmware/${id}`), api(`firmware/${id}/downloads`)]);
+    if (product !== id || shown?.serial !== device?.serial) return;
+    saved = downloads.versions;
+    showLabel = downloads.show;
     content = make("ul");
     releases.forEach((release, i) => content.append(releaseRow(id, release, releases[i + 1], i === 0, device)));
     if (!releases.length) content = make("p", { className: "empty", textContent: "No firmware listed" });
@@ -544,33 +553,82 @@ function releaseRow(id, release, older, latest, device) {
   const details = make("div");
   const row = make("div", { className: "row" },
     make("span", { className: "version", textContent: release.version }),
-    make("span", { className: "muted grow", textContent: release.date + (latest ? " · Latest" : "") }));
+    make("span", { className: "muted grow" }));
   if (older) {
     const button = make("button", { textContent: `Changes since ${older.version}` });
     button.onclick = () => showChanges(id, button, details, older.version, release.version);
     row.append(button);
   }
-  if (!device) row.append(downloadButton(id, release, latest, details));
-  else if (device.updates) {
-    const button = make("button", { textContent: "Download & Install", className: latest ? "main" : "" });
-    button.setAttribute("aria-label", `${button.textContent} ${release.version}`);
-    button.onclick = () => openUpdate(shown, release.version);
-    row.append(button);
-  }
+  const actions = make("div", { className: "actions" });
+  if (!device || device.updates) row.append(actions);
   const item = make("li", {}, row);
+  item.showSaved = () => {
+    const marks = [release.date, latest && "Latest", saved[release.version] && "Downloaded"];
+    row.querySelector(".grow").textContent = marks.filter(Boolean).join(" · ");
+    actions.replaceChildren(...device ? [installButton(release, latest)] : fileButtons(id, release, latest, details));
+  };
+  item.showSaved();
   if (release.notes) item.append(make("p", { className: "notes", textContent: release.notes }));
   item.append(details);
   return item;
 }
 
-function downloadButton(id, release, latest, details) {
-  const button = make("button", { textContent: "Download", className: latest ? "main" : "" });
-  button.dataset.download = "";
-  button.onclick = async () => {
-    try { showJob(await api(`firmware/${id}/download/${release.version}`, "POST")); }
-    catch (error) { details.replaceChildren(problem(error)); }
-  };
+function installButton(release, latest) {
+  const text = saved[release.version] ? "Install" : "Download & Install";
+  const button = make("button", { textContent: text, className: latest ? "main" : "" });
+  button.setAttribute("aria-label", `${text} ${release.version}`);
+  button.onclick = () => openUpdate(shown, release.version);
   return button;
+}
+
+/** The buttons for the files of a version. An incomplete one can be continued or removed. */
+function fileButtons(id, release, latest, details) {
+  const version = release.version;
+  const add = (text, action, className = "") => {
+    const button = make("button", { textContent: text, className });
+    button.setAttribute("aria-label", `${text} ${version}`);
+    button.onclick = async () => {
+      details.replaceChildren();
+      try { await action(button); } catch (error) { details.replaceChildren(problem(error)); }
+    };
+    return button;
+  };
+  const post = path => api(`firmware/${id}/${path}/${version}`, "POST");
+  // These change the files, so they wait for a running download.
+  const change = (...values) => {
+    const button = add(...values);
+    button.dataset.download = "";
+    button.disabled = downloading;
+    return button;
+  };
+  const remove = change("Remove", async button => {
+    const ask = text => { button.textContent = text; button.setAttribute("aria-label", `${text} ${version}`); };
+    if (button.textContent === "Remove") {
+      ask("Confirm remove");
+      setTimeout(() => ask("Remove"), 4000);
+      return;
+    }
+    await post("remove");
+    showJob(await api("job"));
+    await refreshSaved();
+  });
+  if (!(version in saved)) {
+    return [change("Download", async () => showJob(await post("download")), latest ? "main" : "")];
+  }
+  if (!saved[version]) return [change("Continue download", async () => showJob(await post("download"))), remove];
+  return [add(showLabel, () => post("show")),
+    change("Re-download", async () => showJob(await post("download-again"))), remove];
+}
+
+async function refreshSaved() {
+  const id = product;
+  if (!id) return;
+  try {
+    const { versions } = await api(`firmware/${id}/downloads`);
+    if (product !== id) return;
+    saved = versions;
+    $("firmware").querySelectorAll("li").forEach(item => item.showSaved());
+  } catch { /* The buttons stay as they were, the app reports an error when one is used. */ }
 }
 
 async function showChanges(id, button, target, from, to) {
@@ -586,7 +644,9 @@ async function showChanges(id, button, target, from, to) {
 }
 
 function showJob(job) {
+  const ended = downloading && job.state !== "running";
   const running = downloading = job.state === "running";
+  if (ended) refreshSaved();
   document.querySelectorAll("[data-download]").forEach(b => b.disabled = running);
   $("job").hidden = job.state === "idle";
   if (running) {
