@@ -1,7 +1,7 @@
 import pytest
 
-from opendjiassistant import device
-from opendjiassistant.device import Device, DeviceError, ReadCommand
+from opendjiassistant import cli, device
+from opendjiassistant.device import Device, DeviceError, Listener, ReadCommand
 from opendjiassistant.duml import Packet
 from opendjiassistant.simulator import ACTIVATION, ANY, SYSTEM, SimulatedGoggles
 
@@ -74,3 +74,20 @@ def test_reads_goggles_n3_that_are_not_activated():
     goggles._answer = answer_as_n3
     info = Device(goggles).info()
     assert (info.product, info.firmware, info.activated) == ("zv300", "10.00.67.17", False)
+
+
+def test_listens_without_answering():
+    goggles = SimulatedGoggles(activated=False)
+    info, pushed = Listener(goggles).listen(0.05)
+    assert info.activated is False
+    assert [p.payload[0] for p in pushed] == [0x33]
+    assert [(p.command, p.is_reply) for p in goggles.received] == [(1, False), (1, False), (0x32, False)]
+    assert goggles.received[-1].payload == bytes.fromhex("3131000000")
+
+
+def test_listen_command_hides_private_values(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "listen_connected", lambda s: Listener(SimulatedGoggles(False)).listen(0.05))
+    assert cli.main(["listen"]) == 0
+    out = capsys.readouterr().out
+    assert "action 0x33, activation request, nonce set, serial number matches" in out
+    assert "DEMO" not in out and bytes(range(16)).hex() not in out

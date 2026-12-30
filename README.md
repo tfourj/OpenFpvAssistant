@@ -39,6 +39,7 @@ not in this repo. No login or serial number is sent.
 opendjiassistant                                  # app window
 opendjiassistant app --demo                       # app window with pretend goggles
 opendjiassistant info                             # connected device
+opendjiassistant listen                           # what the device sends on its own
 opendjiassistant activate --demo                  # activation on pretend goggles
 opendjiassistant list
 opendjiassistant compare 01.00.1600 01.00.1700

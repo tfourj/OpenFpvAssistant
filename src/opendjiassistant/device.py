@@ -135,6 +135,27 @@ class Device:
         return DeviceInfo(board, product, loader, firmware, activated, serial)
 
 
+class Listener(Device):
+    """Keeps what a device sends on its own and never answers it."""
+
+    def __init__(self, transport):
+        super().__init__(transport)
+        self.pushed = []
+
+    def _pushed(self, packet):
+        self.pushed.append(packet)
+
+    def listen(self, seconds):
+        """Read the device's identity, then only read for this long."""
+        info = self.info()
+        end = time.monotonic() + seconds
+        while (left := end - time.monotonic()) > 0:
+            for packet in self._decoder.feed(self._transport.read(min(left, 0.5))):
+                if not packet.is_reply:
+                    self._pushed(packet)
+        return info, self.pushed
+
+
 def _open(port):
     try:
         return port.open()
@@ -144,16 +165,25 @@ def _open(port):
 
 def read_connected():
     """Return the first connected device that answers, or None when nothing is connected."""
+    return _use_connected(Device, Device.info)
+
+
+def listen_connected(seconds):
+    """Return (info, pushed packets) of the first device that answers, or None."""
+    return _use_connected(Listener, lambda device: device.listen(seconds))
+
+
+def _use_connected(kind, action):
     ports = find_ports()
     errors = []
     for port in ports:
         try:
-            device = Device(_open(port))
+            device = kind(_open(port))
         except TransportError as e:
             errors.append(f"{port.name}: {e}")
             continue
         try:
-            return device.info()
+            return action(device)
         except (DeviceError, TransportError) as e:
             errors.append(f"{port.name}: {e}")
         finally:

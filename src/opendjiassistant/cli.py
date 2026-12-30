@@ -5,9 +5,9 @@ import sys
 import webbrowser
 from dataclasses import asdict
 
-from . import firmware, signing
+from . import activation, firmware, signing
 from .activator import Activator
-from .device import DeviceError, read_connected
+from .device import DeviceError, listen_connected, read_connected
 from .server import EXPECTED, App, make_server
 from .simulator import SimulatedGoggles, SimulatedServer
 
@@ -43,6 +43,38 @@ def run_activate(args):
     goggles = SimulatedGoggles(activated=False, board=b"zv300 gl Ver.A")
     info = Activator(goggles, SimulatedServer()).activate("demo-user", print)
     print(f"The pretend {info.product} is activated, nothing was sent to a device or to DJI")
+
+
+def describe_push(packet, serial):
+    """Describe a pushed packet without showing the nonce, serial number or block contents."""
+    text = f"{packet.sender.kind:#04x}:{packet.sender.index} to {packet.receiver.kind:#04x}:{packet.receiver.index}"
+    text += f", flags {packet.flags:#04x}, {len(packet.payload)} bytes"
+    if (packet.command_set, packet.command) != (0, 0x32) or not packet.payload:
+        return text
+    text += f", action {packet.payload[0]:#04x}"
+    try:
+        request = activation.parse_request(packet.payload)
+    except ValueError:
+        return text
+    same = "matches" if serial and request.serial == serial.encode() else "does not match"
+    empty = "empty" if not any(request.nonce) else "set"
+    return f"{text}, activation request, nonce {empty}, serial number {same}"
+
+
+def run_listen(args):
+    result = listen_connected(args.seconds)
+    if result is None:
+        raise DeviceError("no DJI device is connected")
+    info, pushed = result
+    activated = {True: "yes", False: "no", None: "unknown"}[info.activated]
+    print(f"Product: {info.product}\nFirmware: {info.firmware or 'unknown'}\nActivated: {activated}")
+    lines = {}
+    for packet in pushed:
+        line = f"{packet.command_set:#04x} {packet.command:#04x}: {describe_push(packet, info.serial)}"
+        lines[line] = lines.get(line, 0) + 1
+    print(f"Packets the device sent on its own: {len(pushed)}")
+    for line, count in lines.items():
+        print(f"{count} x {line}")
 
 
 def run_list(args):
@@ -86,6 +118,8 @@ def main(argv=None):
     app = add("app", run_app, "open the app window (default)")
     info = add("info", run_info, "show the connected device")
     info.add_argument("--json", action="store_true", help="also includes the serial number")
+    listen = add("listen", run_listen, "show what the device sends on its own, answering nothing")
+    listen.add_argument("--seconds", type=int, default=30)
     activate = add("activate", run_activate, "try an activation on pretend goggles")
     activate.add_argument("--demo", action="store_true", help="use pretend goggles and a pretend server")
     versions = add("list", run_list, "list firmware versions")
