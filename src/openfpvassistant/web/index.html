@@ -388,7 +388,7 @@ async function followActivation(device, job, current) {
   if (job.state === "done") {
     if (current()) {
       const button = mainButton("Done", () => $("activation").close());
-      showActivation("Activated", false, line("Restart the goggles now."), button);
+      showActivation("Activated", false, line("The goggles report they are activated."), button);
     }
     const fresh = await loadDevice();
     if (fresh && product === fresh.product && !$("details").hidden) showDetails(fresh);

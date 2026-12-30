@@ -96,7 +96,7 @@ def run_real_activation(args):
         print("Stopped, nothing was sent to DJI")
         return
     connected.activate(found, print)
-    print("The goggles report they are activated. Restart them now")
+    print("The goggles report they are activated")
 
 
 def run_activate(args):
