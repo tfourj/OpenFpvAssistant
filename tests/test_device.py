@@ -3,7 +3,7 @@ import pytest
 from opendjiassistant import device
 from opendjiassistant.device import Device, DeviceError, ReadCommand
 from opendjiassistant.duml import Packet
-from opendjiassistant.simulator import BOARD, SimulatedGoggles
+from opendjiassistant.simulator import ACTIVATION, ANY, SYSTEM, SimulatedGoggles
 
 
 @pytest.mark.parametrize("activated", [True, False])
@@ -13,12 +13,15 @@ def test_reads_goggles(activated):
     assert info.serial == "DEMO0000000000"
 
 
-def test_sends_only_the_two_read_requests():
+def test_asks_the_right_modules_with_read_requests_only():
     goggles = SimulatedGoggles()
     Device(goggles).info()
-    sent = [(p.flags, p.command_set, p.command, p.payload) for p in goggles.received]
-    assert sent == [(0x40, 0, 1, b""), (0x42, 0, 0x32, bytes.fromhex("3131000000"))]
-    assert goggles.received[1].receiver == BOARD
+    sent = [(p.receiver, p.flags, p.command_set, p.command, p.payload) for p in goggles.received]
+    assert sent == [
+        (ANY, 0x40, 0, 1, b""),
+        (SYSTEM, 0x40, 0, 1, b""),
+        (ACTIVATION, 0x42, 0, 0x32, bytes.fromhex("3131000000")),
+    ]
 
 
 def test_refuses_other_commands():
@@ -37,7 +40,7 @@ def test_silent_device():
 
 def test_ignores_replies_to_other_requests():
     goggles = SimulatedGoggles()
-    other = Packet(BOARD, device.PC, 999, 0x80, 0, 1, b"\0wrong")
+    other = Packet(SYSTEM, device.PC, 999, 0x80, 0, 1, b"\0wrong")
     goggles._replies.append(other.pack())
     assert Device(goggles).info().product == "zv902"
 
@@ -47,6 +50,11 @@ def test_refused_activation_status_is_unknown():
     answer = goggles._answer
     goggles._answer = lambda p: b"\xe0" if p.command == 0x32 else answer(p)
     assert Device(goggles).info().activated is None
+
+
+def test_reads_a_real_version_reply():
+    payload = bytes.fromhex("00127a76393032 20676c205665722e3034 00 1143000a 1143000a 010000c0 00")
+    assert device.parse_version(payload) == ("zv902 gl Ver.04", "10.00.67.17", "10.00.67.17")
 
 
 @pytest.mark.parametrize("payload", [b"\0" * 10, b"\0\1" + b"\0" * 17 + b"\x20short"])

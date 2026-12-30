@@ -92,7 +92,7 @@ async function loadDevice() {
       $("name").textContent = (names[product] ?? product) + (demo ? " (demo)" : "");
       const activated = device.activated === null ? "Unknown" : device.activated ? "Yes" : "No";
       const list = make("dl");
-      const rows = [["Firmware module", device.firmware], ["Activated", activated],
+      const rows = [["Firmware module", device.firmware ?? "Unknown"], ["Activated", activated],
         ["Serial number", device.serial ?? "Unknown"], ["Board", device.board]];
       for (const [label, value] of rows) {
         list.append(make("div", {}, make("dt", { textContent: label }), make("dd", { textContent: value })));

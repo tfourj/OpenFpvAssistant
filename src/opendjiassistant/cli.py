@@ -31,8 +31,8 @@ def run_info(args):
         print(json.dumps(asdict(info), indent=2))
         return
     activated = {True: "yes", False: "no", None: "unknown"}[info.activated]
-    print(f"Product: {info.product}\nBoard: {info.board}\nFirmware: {info.firmware}")
-    print(f"Loader: {info.loader}\nActivated: {activated}")
+    print(f"Product: {info.product}\nBoard: {info.board}\nFirmware: {info.firmware or 'unknown'}")
+    print(f"Loader: {info.loader or 'unknown'}\nActivated: {activated}")
 
 
 def run_list(args):

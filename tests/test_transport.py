@@ -15,7 +15,7 @@ def open_device(monkeypatch, product, endpoints):
     return claimed, lambda: BulkTransport(device)
 
 
-@pytest.mark.parametrize("product, endpoints, number", [(0x0020, (0x85, 4), 4), (0x1022, (0x82, 1), 2)])
+@pytest.mark.parametrize("product, endpoints, number", [(0x0020, (4, 0x85), 4), (0x1022, (0x82, 1), 2)])
 def test_claims_the_control_interface(monkeypatch, product, endpoints, number):
     claimed, open_transport = open_device(monkeypatch, product, endpoints)
     open_transport()

@@ -12,6 +12,16 @@ PC = Address(0x0A, 1)
 ANY = Address(0x1F)
 
 
+@dataclass(frozen=True)
+class Modules:
+    firmware: Address
+    activation: Address
+
+
+# The module that answers first may know neither, so each product lists who to ask.
+MODULES = {"zv902": Modules(firmware=Address(0x1C, 5), activation=Address(0x1C, 4))}
+
+
 class DeviceError(Exception):
     pass
 
@@ -27,8 +37,8 @@ class ReadCommand(enum.Enum):
 class DeviceInfo:
     board: str
     product: str
-    loader: str
-    firmware: str
+    loader: str | None
+    firmware: str | None
     activated: bool | None
     serial: str | None
 
@@ -38,7 +48,7 @@ def format_version(value):
 
 
 def product_id(board):
-    """zv902_gl ver.A is the board, zv902 is what DJI's server calls the product."""
+    """zv902 gl Ver.A is the board, zv902 is what DJI's server calls the product."""
     name = board.split()[0].lower() if board.split() else ""
     return name.rsplit("_", 1)[0]
 
@@ -100,12 +110,18 @@ class Device:
 
     def info(self):
         sender, payload = self.request(ReadCommand.VERSION)
-        board, loader, firmware = parse_version(payload)
+        board = parse_version(payload)[0]
+        product = product_id(board)
+        modules = MODULES.get(product, Modules(sender, sender))
         try:
-            activated, serial = parse_activation(self.request(ReadCommand.ACTIVATION, sender)[1])
+            loader, firmware = parse_version(self.request(ReadCommand.VERSION, modules.firmware)[1])[1:]
+        except DeviceError:
+            loader = firmware = None
+        try:
+            activated, serial = parse_activation(self.request(ReadCommand.ACTIVATION, modules.activation)[1])
         except DeviceError:
             activated = serial = None
-        return DeviceInfo(board, product_id(board), loader, firmware, activated, serial)
+        return DeviceInfo(board, product, loader, firmware, activated, serial)
 
 
 def read_connected():
