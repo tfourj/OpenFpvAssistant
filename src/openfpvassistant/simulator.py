@@ -59,7 +59,7 @@ class SimulatedGoggles:
         self.told_to_restart = False
         self.serial = serial
         self.board = board
-        self.is_air_unit = board.startswith(b"za530")
+        self.is_air_unit = board.startswith((b"za530 ", b"za5305 "))
         self._updater = AIR_UNIT if self.is_air_unit else SYSTEM
         self._activation = AIR_UNIT_ACTIVATION if self.is_air_unit else ACTIVATION
         self.received = []
@@ -416,7 +416,10 @@ class SimulatedServer:
         return json.dumps({"status": 200, "message": message}).encode()
 
 
-AIR_UNIT_FILES = {"za530_0802_v10.00.18.08_20261216.ar1.pro.fw.sig": b"demo system" * 20_000}
+AIR_UNIT_FILES = {
+    "za530": "za530_0802_v10.00.18.08_20261216.ar1.pro.fw.sig",
+    "za5305": "za5305_0802_v10.00.17.24_20261211.ar2.pro.fw.sig",
+}
 
 
 def make_module(name, data):
@@ -440,12 +443,13 @@ DEMO_MODULES = {
     "zv300": "zv300_2805_v10.00.59.41_20260325.ar0.pro.fw.sig",
     "zv902": "zv902_2805_v10.00.67.17_20261019.ar0.pro.fw.sig",
     "za530": "za530_0802_v10.00.16.02_20260325.ar0.pro.fw.sig",
+    "za5305": "za5305_0802_v10.00.16.20_20260313.ar2.pro.fw.sig",
 }
 
 
 def make_demo(product, activated=False):
     """Return a pretend device with firmware installed."""
-    board = "za530 Ver.A" if product == "za530" else f"{product} gl Ver.A"
+    board = f"{product} Ver.A" if product in AIR_UNIT_FILES else f"{product} gl Ver.A"
     device = SimulatedGoggles(activated, board=board.encode())
     name = DEMO_MODULES[product]
     version = name.split("_")[2][1:]
@@ -456,7 +460,7 @@ def make_demo(product, activated=False):
 
 def write_version(folder, product="zv902", rollback=0):
     """Write a made-up firmware version, laid out like a downloaded one."""
-    files = AIR_UNIT_FILES if product == "za530" else {
+    files = {AIR_UNIT_FILES[product]: b"demo system" * 20_000} if product in AIR_UNIT_FILES else {
         f"{product}_2805_v10.00.69.07_20261217.pro.fw.sig": b"demo system" * 20_000,
         f"{product}_1403_v48.00.00.84_20260114.pro.fw.sig": b"demo" * 100,
     }

@@ -177,6 +177,7 @@ def test_checks_the_status_afterwards():
     (b"zv902 gl Ver.A", ACTIVATION, [153, 156, b"zv902_gl"], b"01.00.0700"),
     # The Air Unit does not tell its release.
     (b"za530 Ver.A", AIR_UNIT_ACTIVATION, [140, 136, b"za530"], b"00.00.0000"),
+    (b"za5305 Ver.A", AIR_UNIT_ACTIVATION, [141, 136, b"za5305"], b"00.00.0000"),
 ])
 def test_activates_other_devices(board, module, sent, package):
     pretend, server = goggles(board=board), SimulatedServer()
@@ -190,8 +191,9 @@ def test_activates_other_devices(board, module, sent, package):
     assert [message[n][0] for n in (3, 4, 7)] == sent and message[5] == [package]
 
 
-def test_only_the_air_unit_is_restarted():
-    unit, other = goggles(board=b"za530 Ver.A"), goggles(board=b"zv902 gl Ver.A")
+@pytest.mark.parametrize("board", [b"za530 Ver.A", b"za5305 Ver.A"])
+def test_only_air_units_are_restarted(board):
+    unit, other = goggles(board=board), goggles(board=b"zv902 gl Ver.A")
     for pretend in (unit, other):
         activator(pretend).activate("12345")
     assert unit.told_to_restart and unit.received[-1].receiver == AIR_UNIT_RESTART
@@ -207,7 +209,7 @@ def test_refused_block_does_not_restart():
     assert not pretend.told_to_restart
 
 
-@pytest.mark.parametrize("product", ["zv902", "za530"])
+@pytest.mark.parametrize("product", ["zv902", "za530", "za5305"])
 def test_command_can_pretend_every_device(capsys, product):
     assert cli.main(["activate", "--demo", product]) == 0
     assert f"pretend {product} is activated" in capsys.readouterr().out

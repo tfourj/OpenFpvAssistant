@@ -31,7 +31,7 @@ class Modules:
 GOGGLES = Modules(firmware=Address(0x1C, 5), activation=Address(0x1C, 4), package=Address(0x0F, 2))
 # Which module of an Air Unit knows its release is not known.
 AIR_UNIT = Modules(firmware=Address(8, 2), activation=Address(8, 4), package=Address(8, 2))
-MODULES = {"zv902": GOGGLES, "zv300": GOGGLES, "za530": AIR_UNIT}
+MODULES = {"zv902": GOGGLES, "zv300": GOGGLES, "za530": AIR_UNIT, "za5305": AIR_UNIT}
 
 
 class DeviceError(Exception):

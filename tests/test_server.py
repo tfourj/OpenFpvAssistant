@@ -275,7 +275,7 @@ def test_demo_activation(client, monkeypatch):
     assert json.loads(client("/api/device")[1])["device"]["activated"] is True
 
 
-@pytest.mark.parametrize("product", ["zv902", "za530"])
+@pytest.mark.parametrize("product", ["zv902", "za530", "za5305"])
 def test_demo_of_other_devices(client, monkeypatch, product):
     monkeypatch.setattr(client.app, "_demo_device", server.App(client.app.folder, demo=product)._demo_device)
     client("/api/account/sign-in", "POST", VALUES)

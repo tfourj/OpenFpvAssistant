@@ -515,7 +515,7 @@ def test_update_command_on_pretend_goggles(capsys):
     assert "restart" in out and "pretend zv902 is updated" in out
 
 
-@pytest.mark.parametrize("product", ["zv300", "za530"])
+@pytest.mark.parametrize("product", ["zv300", "za530", "za5305"])
 def test_update_command_can_pretend_every_device(capsys, product):
     assert main(["update", "--demo", product]) == 0
     assert f"pretend {product} is updated" in capsys.readouterr().out
@@ -597,6 +597,24 @@ def test_air_unit_update(air_unit, tmp_path):
     assert connected.read(Device(unit))[1] == "01.00.1700" and Device(unit).info().firmware == "10.00.18.08"
     percents = [percent for text, percent in steps if text == "Sending"]
     assert percents == sorted(percents) and percents[-1] == 100
+
+
+@pytest.mark.parametrize("ways", [simulator.SLOW, 0])
+def test_air_unit_pro_update(tmp_path, ways):
+    simulator.write_version(tmp_path, "za5305")
+    unit, package = SimulatedGoggles(board=b"za5305 Ver.A"), update.load_package(tmp_path)
+    unit.ways, unit.simple_version = ways, 0x0A001118
+    install(unit, package)
+    assert unit.updated and Device(unit).info().firmware == "10.00.17.24"
+
+
+@pytest.mark.parametrize("board, product", [(b"za530 Ver.A", "za5305"), (b"za5305 Ver.A", "za530")])
+def test_firmware_of_the_other_air_unit_is_refused(tmp_path, board, product):
+    simulator.write_version(tmp_path, product)
+    unit = SimulatedGoggles(board=board)
+    with pytest.raises(UpdateError):
+        install(unit, update.load_package(tmp_path))
+    assert update_commands(unit) == []
 
 
 def test_air_unit_that_takes_packets(air_unit):

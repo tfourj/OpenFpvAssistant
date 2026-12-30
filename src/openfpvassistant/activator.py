@@ -13,7 +13,7 @@ from .transport import BulkTransport, SerialTransport, TransportError
 
 COMMAND = (0x00, 0x32, NEEDS_REPLY | 2)
 # Assistant restarts these after an activation, with an empty request to this module.
-RESTARTED = ("za530",)
+RESTARTED = ("za530", "za5305")
 RESTART, RESTART_MODULE, RESTART_SIZE = 0x0B, Address(8, 1), 14
 
 

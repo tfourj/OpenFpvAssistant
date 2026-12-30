@@ -23,7 +23,7 @@ SLOW_WINDOW = 1
 OUT_OF_ORDER = 0xF0
 # Used if a device with one module refuses Assistant's way. The module is sent in slow packets, without the config.
 SIMPLE_START, SIMPLE_STARTED = 0x0A, 0xF7
-SIMPLE_PRODUCTS = ("za530",)
+SIMPLE_PRODUCTS = ("za530", "za5305")
 SIMPLE_SIZE, SIMPLE_WINDOW = 1000, 32
 # What Assistant sends for a normal update. It uses 5 to force one.
 MODE = 4
@@ -36,7 +36,7 @@ MAX_BLOCK = MAX_LENGTH - OVERHEAD - 5
 MAX_SLOW_BLOCK = MAX_LENGTH - OVERHEAD - 7
 READ_EVERY = 32
 # Real devices that may be updated, and those an update was tried on.
-REAL_PRODUCTS = ("zv300", "zv902", "za530")
+REAL_PRODUCTS = ("zv300", "zv902", "za530", "za5305")
 TRIED_PRODUCTS = ("zv300",)
 SEND_TRIES = 3
 STOP_REPORTS = 4

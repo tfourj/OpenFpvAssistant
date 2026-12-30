@@ -27,6 +27,7 @@ PRODUCT_TYPES = {
     "zv300": (135, 156, "zv300_gl"),
     "zv902": (153, 156, "zv902_gl"),
     "za530": (140, 136, "za530"),
+    "za5305": (141, 136, "za5305"),
 }
 # Those an activation was tried on.
 TRIED_PRODUCTS = ("zv300",)

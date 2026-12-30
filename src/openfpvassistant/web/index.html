@@ -50,7 +50,7 @@
   h1, h2 { margin: 0; font-size: 15px; font-weight: 400; color: var(--muted); text-transform: uppercase; }
   .head h1.name { font-size: 20px; color: var(--text); text-transform: none; }
   .head .end { margin-left: auto; }
-  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 20px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 20px; }
   .cards + .head { margin-top: 32px; }
   .card {
     display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 230px; padding: 24px;
@@ -294,7 +294,13 @@
 <script>
 const token = location.hash.slice(1);
 const $ = id => document.getElementById(id);
-const names = { zv902: "DJI Goggles 3", zv300: "DJI Goggles N3", za530: "DJI O4 Air Unit" };
+const names = {
+  zv902: "DJI Goggles 3",
+  zv300: "DJI Goggles N3",
+  za530: "DJI O4 Air Unit",
+  za5305: "DJI O4 Air Unit Pro",
+};
+const airUnits = ["za530", "za5305"];
 let product = null;
 // The goggles whose page is open, and those to go back to from the firmware browser.
 let shown = null;
@@ -359,7 +365,7 @@ const iconButton = (name, text, className = "") =>
 
 function card(id, state, open) {
   const button = make("button", { className: "card" },
-    $(id === "za530" ? "air-unit" : "goggles").content.cloneNode(true),
+    $(airUnits.includes(id) ? "air-unit" : "goggles").content.cloneNode(true),
     make("span", { textContent: names[id] ?? id }));
   if (state) button.append(make("small", { textContent: state }));
   button.onclick = open;
