@@ -83,7 +83,7 @@ def run_blocks(args):
 def run_sign_in(args):
     name = input("DJI account email: ")
     account.sign_in(name, getpass.getpass("Password: "), args.service)
-    print("Signed in, only the user ID was saved")
+    print("Signed in, only the user ID and a shortened email were saved")
 
 
 def run_sign_out(args):
@@ -98,7 +98,9 @@ def run_real_activation(args):
     if release == NO_PACKAGE:
         release = f"not reported, DJI gets {release} like from Assistant"
     print(f"Product: {found.info.product}\nFirmware: {release}\nSerial number: ends in {found.info.serial[-4:]}")
-    print(f"Account: {'signed in here' if found.source == 'app' else 'from DJI Assistant 2'}\n")
+    source = "signed in here" if found.source == "app" else "from DJI Assistant 2"
+    name = account.names().get(found.source)
+    print(f"Account: {f'{name}, {source}' if name else source}\n")
     print("This sends the serial number, firmware version and your user ID to DJI and links")
     print("the device to that account. It probably cannot be undone.")
     if found.info.product not in activation.TRIED_PRODUCTS:

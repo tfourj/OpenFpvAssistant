@@ -55,7 +55,7 @@ class App:
         self._install = {"state": "idle"}
         self._cancelled = False
         self._answered = threading.Event()
-        self._demo_signed_in = False
+        self._demo_signed_in = None
         # demo can name the product to pretend.
         self._demo_device = simulator.make_demo(demo if isinstance(demo, str) else "zv300")
 
@@ -76,12 +76,15 @@ class App:
         """Say whether a user ID is available and where it came from, without the ID itself."""
         if self.demo:
             sources = ["app"] if self._demo_signed_in else []
-            return {"source": sources[0] if sources else None, "available": sources}
+            names = {"app": self._demo_signed_in} if sources else {}
+            return {"source": sources[0] if sources else None, "available": sources, "names": names}
         try:
             source = account.current_user_id(self.service)[1]
         except (account.AccountError, signing.SigningError):
             source = None
-        return {"source": source, "available": account.available(self.service)}
+        available = account.available(self.service)
+        names = {name: text for name, text in account.names().items() if name in available}
+        return {"source": source, "available": available, "names": names}
 
     def use_account(self, source):
         if not self.demo:
@@ -98,8 +101,8 @@ class App:
         if solved is not None and not isinstance(solved, str):
             raise login.LoginError("the captcha result is not valid")
         if self.demo:
-            # The demo contacts nobody and forgets what was typed.
-            self._demo_signed_in = True
+            # The demo contacts nobody and only keeps the shortened name until it ends.
+            self._demo_signed_in = account.shorten(name)
         else:
             try:
                 account.sign_in(name, password, self.service, solved)
@@ -110,7 +113,7 @@ class App:
 
     def sign_out(self):
         if self.demo:
-            self._demo_signed_in = False
+            self._demo_signed_in = None
         else:
             account.sign_out()
         return self.account()

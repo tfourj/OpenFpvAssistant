@@ -45,6 +45,18 @@ def test_not_signed_in(settings, values):
         account.read_user_id(settings=settings(**values))
 
 
+@pytest.mark.parametrize("name, short", [
+    ("pilot@example.com", "pi•••@example.com"), ("bob@example.com", "b•••@example.com"), ("13800000000", "13•••"),
+])
+def test_names_are_shortened(settings, name, short):
+    assert account.names(settings(email=name)) == {"assistant": short}
+
+
+@pytest.mark.parametrize("values", [{}, {"email": ""}, {"email": 5}])
+def test_settings_without_an_email(settings, values):
+    assert account.names(settings(**values)) == {}
+
+
 def test_no_settings(tmp_path):
     with pytest.raises(AccountError, match="no DJI account"):
         account.read_user_id(settings=str(tmp_path / "missing"))

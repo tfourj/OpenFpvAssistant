@@ -11,6 +11,7 @@ def account_file(tmp_path, monkeypatch):
     """Keep tests away from the real saved account."""
     path = tmp_path / "saved" / "account.json"
     monkeypatch.setattr(account, "account_file", lambda: str(path))
+    monkeypatch.setattr(account, "SETTINGS", str(tmp_path / "no-settings"))
     return path
 
 

@@ -72,19 +72,27 @@ def write_private(path, data):
             os.remove(draft)
 
 
+def shorten(name):
+    """Return enough of an email address or phone number to recognize it."""
+    name, at, host = name.strip().partition("@")
+    return f"{name[:2] if len(name) > 4 else name[:1]}•••{at}{host}"
+
+
 def sign_in(name, password, service=None, solved=None):
-    """Sign in to DJI and save the user ID, never the password, email or login token."""
+    """Sign in to DJI and save the user ID and shortened name, never the password, full name or login token."""
     key = login.read_login_key(service)
     # DJI expects the same device ID each time, so a random one is kept.
     device_id = _load().get("device_id")
     if not isinstance(device_id, str) or not device_id:
         device_id = str(uuid.uuid4())
         _save({"device_id": device_id})
-    _save({"device_id": device_id, "user_id": login.sign_in(name, password, device_id, key, solved)})
+    user_id = login.sign_in(name, password, device_id, key, solved)
+    _save({"device_id": device_id, "user_id": user_id, "name": shorten(name)})
 
 
 def sign_out():
     values = _load()
+    values.pop("name", None)
     if values.pop("user_id", None) is not None:
         _save(values)
 
@@ -115,6 +123,16 @@ def available(service=None):
     return sources
 
 
+def names(settings=None):
+    """Return the shortened name of each account that has one."""
+    found = {"app": _load().get("name")}
+    with contextlib.suppress(OSError, ValueError):
+        with open(os.path.expanduser(settings or SETTINGS), "rb") as f:
+            email = plistlib.load(f).get("email")
+        found["assistant"] = shorten(email) if isinstance(email, str) and email.strip() else None
+    return {source: name for source, name in found.items() if isinstance(name, str) and name}
+
+
 def use(source, service=None):
     """Choose between the account signed in here and the one from Assistant."""
     if source not in available(service):
@@ -124,6 +142,7 @@ def use(source, service=None):
     if source == "assistant":
         values["use"] = source
     _save(values)
+
 
 def decrypt_setting(key, text):
     """Assistant adds a last block that starts with the number of bytes to drop."""
@@ -137,7 +156,7 @@ def decrypt_setting(key, text):
 
 
 def read_user_id(service=None, settings=None):
-    """Read it from Assistant's settings. The login token and email there are not used."""
+    """Read it from Assistant's settings. The login token there is not used."""
     try:
         with open(os.path.expanduser(settings or SETTINGS), "rb") as f:
             values = plistlib.load(f)

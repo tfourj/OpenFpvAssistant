@@ -54,16 +54,20 @@ def test_headers_are_signed_like_assistant(monkeypatch):
     assert headers["X-DJI-SDK-Version"] == "DjiAssistantConsumer-2.1.43.0"
 
 
-def test_sign_in_saves_only_the_user_id(dji, account_file):
+def test_sign_in_saves_only_the_user_id_and_a_shortened_name(dji, account_file):
     seen = dji()
     account.sign_in(" pilot@example.com ", "pass word&=+ž")
     [(form, headers)] = seen
     assert form == {"areaCode": [""], "userName": ["pilot@example.com"], "password": ["pass word&=+ž"]}
     saved = json.loads(account_file.read_text())
-    assert saved == {"device_id": headers["DeviceId-Mc"], "user_id": "1234567890123456789"}
+    name = "pi•••@example.com"
+    assert saved == {"device_id": headers["DeviceId-Mc"], "user_id": "1234567890123456789", "name": name}
     assert stat.S_IMODE(account_file.stat().st_mode) == 0o600
     assert list(account_file.parent.iterdir()) == [account_file]
     assert account.current_user_id() == ("1234567890123456789", "app")
+    assert account.names() == {"app": name}
+    account.sign_out()
+    assert account.names() == {} and "pi•" not in account_file.read_text()
 
 
 def test_keeps_the_device_id(dji):

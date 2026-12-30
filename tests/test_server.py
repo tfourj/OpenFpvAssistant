@@ -179,6 +179,7 @@ def test_queue_needs_the_token_and_post(client):
 
 
 VALUES = json.dumps({"account": "a@example.com", "password": "hunter2"})
+SIGNED_IN = b'{"source": "app", "available": ["app"], "names": {}}'
 
 
 def test_sign_in_and_out(client, monkeypatch):
@@ -194,11 +195,11 @@ def test_sign_in_and_out(client, monkeypatch):
 
     monkeypatch.setattr(account, "current_user_id", current)
     monkeypatch.setattr(account, "available", lambda service: ["app"] if saved else [])
-    assert client("/api/account") == (200, b'{"source": null, "available": []}')
-    assert client("/api/account/sign-in", "POST", VALUES) == (200, b'{"source": "app", "available": ["app"]}')
+    assert client("/api/account") == (200, b'{"source": null, "available": [], "names": {}}')
+    assert client("/api/account/sign-in", "POST", VALUES) == (200, SIGNED_IN)
     assert saved["sent"] == ("a@example.com", "hunter2")
-    assert client("/api/account") == (200, b'{"source": "app", "available": ["app"]}')
-    assert client("/api/account/sign-out", "POST") == (200, b'{"source": null, "available": []}')
+    assert client("/api/account") == (200, SIGNED_IN)
+    assert client("/api/account/sign-out", "POST") == (200, b'{"source": null, "available": [], "names": {}}')
 
 
 def test_refused_sign_in_is_reported(client, monkeypatch):
@@ -227,14 +228,16 @@ def test_captcha_goes_through_the_page(client, monkeypatch):
     values = json.loads(VALUES)
     assert client("/api/account/sign-in", "POST", json.dumps(values | {"captcha": 5}))[0] == 502
     body = json.dumps(values | {"captcha": "s" * 8000})
-    assert client("/api/account/sign-in", "POST", body) == (200, b'{"source": "app", "available": ["app"]}')
+    assert client("/api/account/sign-in", "POST", body) == (200, SIGNED_IN)
     assert solved == ["s" * 8000]
 
 
 def test_demo_sign_in_contacts_nobody(client, monkeypatch, account_file):
     monkeypatch.setattr(account, "sign_in", None)
-    assert client("/api/account/sign-in", "POST", VALUES) == (200, b'{"source": "app", "available": ["app"]}')
-    assert client("/api/account/sign-out", "POST") == (200, b'{"source": null, "available": []}')
+    status, body = client("/api/account/sign-in", "POST", VALUES)
+    names = {"app": "a•••@example.com"}
+    assert (status, json.loads(body)) == (200, {"source": "app", "available": ["app"], "names": names})
+    assert client("/api/account/sign-out", "POST") == (200, b'{"source": null, "available": [], "names": {}}')
     assert not account_file.exists()
 
 
@@ -409,9 +412,13 @@ def test_choosing_an_account_needs_a_new_check(client, real, monkeypatch):
     monkeypatch.setattr(account, "use", lambda source, service: chosen.append(source))
     monkeypatch.setattr(account, "current_user_id", lambda service: ("private-id", "assistant"))
     monkeypatch.setattr(account, "available", lambda service: ["app", "assistant"])
+    monkeypatch.setattr(account, "names", lambda: {"app": "a•••@example.com", "assistant": "b•••@example.com"})
     key = json.loads(client("/api/activation/check", "POST")[1])["id"]
     status, body = client("/api/account/use/assistant", "POST")
-    assert (status, json.loads(body)) == (200, {"source": "assistant", "available": ["app", "assistant"]})
+    names = {"app": "a•••@example.com", "assistant": "b•••@example.com"}
+    assert (status, json.loads(body)) == (
+        200, {"source": "assistant", "available": ["app", "assistant"], "names": names},
+    )
     assert chosen == ["assistant"] and start(client, key)[0] == 502 and real == []
     assert client("/api/account/use/other", "POST")[0] == 404
 
