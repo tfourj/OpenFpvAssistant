@@ -17,7 +17,9 @@
 | `src/openfpvassistant/log.py` | Recent messages, requests and errors for the Logs view |
 | `src/openfpvassistant/server.py` | Local server behind the app window |
 | `src/openfpvassistant/window.py` | Opens the app window |
-| `src/openfpvassistant/web/index.html` | App window |
+| `src/openfpvassistant/web/index.html` | Page shown in the app window |
+| `src/openfpvassistant/web/icon.svg` | App icon, drawn for this project |
+| `src/openfpvassistant/web/icon.png` | The same icon as the window uses it |
 | `src/openfpvassistant/cli.py` | Commands |
 | `src/openfpvassistant/simulator.py` | Pretend goggles and activation server for tests and `--demo` |
 | `docs/protocol.md` | What was traced in DJI Assistant 2 |

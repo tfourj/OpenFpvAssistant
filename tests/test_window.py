@@ -22,7 +22,7 @@ def library(start):
     events = SimpleNamespace(closing=Event())
     return SimpleNamespace(
         create_window=lambda *args, **options: SimpleNamespace(events=events),
-        start=lambda: start(events), errors=SimpleNamespace(WebViewException=Error),
+        start=lambda icon: start(events), errors=SimpleNamespace(WebViewException=Error),
     )
 
 

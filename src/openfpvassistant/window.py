@@ -1,6 +1,8 @@
 """Shows the app in its own window, using the web view that comes with the system."""
 
+import sys
 import threading
+from importlib import resources
 
 BACKGROUND = "#17191c"
 
@@ -24,7 +26,9 @@ def show(server, url, busy):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        webview.start()
+        with resources.as_file(resources.files(__package__).joinpath("web/icon.png")) as icon:
+            # Windows only takes ICO files here.
+            webview.start(icon=None if sys.platform == "win32" else str(icon))
     except webview.errors.WebViewException as e:
         raise WindowError(f"no window could be opened: {e}")
     finally:
