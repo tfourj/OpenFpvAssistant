@@ -19,7 +19,7 @@ from importlib import resources
 
 from . import __version__, about, account, activation, assistant, connected, firmware, known, log, login
 from . import releases as app_releases
-from . import signing, simulator, update, windriver, zadig
+from . import signing, simulator, udev, update, windriver, zadig
 from .activator import Activator, BlockReader
 from .cache import Cache, files_size
 from .device import MODULES, NO_PACKAGE, Device, DeviceError, use_connected
@@ -30,7 +30,7 @@ from .transport import TransportError, list_connected, usb_access
 EXPECTED = (
     firmware.FirmwareError, signing.SigningError, account.AccountError, login.LoginError,
     DeviceError, TransportError, update.UpdateError, assistant.AssistantError,
-    app_releases.ReleaseError, zadig.ZadigError, OSError,
+    app_releases.ReleaseError, zadig.ZadigError, udev.AccessError, OSError,
 )
 DEMO_PORTS = [{"name": "demo", "kind": "usb", "product": 0x1020}]
 MAX_BODY = 16 * 1024
@@ -62,6 +62,7 @@ class App:
         windriver.choose(self._settings.get()["driver"])
         self._usb = threading.Lock()
         self._zadig = threading.Lock()
+        self._allowing = threading.Lock()
         self._lock = threading.Lock()
         self._queue = []
         self._working = False
@@ -127,6 +128,19 @@ class App:
     def usb_access(self):
         """Say whether the system lets the app open devices, or None where nothing is needed."""
         return usb_access([] if self.demo else self.ports()["ports"])
+
+    def allow_usb(self):
+        """Add the udev rule on Linux. The system asks the user first."""
+        if not udev.is_needed():
+            raise udev.AccessError("only Linux needs this")
+        if not self._allowing.acquire(blocking=False):
+            raise udev.AccessError("the system is already asking for permission")
+        try:
+            udev.allow(_outside_environment())
+        finally:
+            self._allowing.release()
+        log.add("app", "the udev rule was added")
+        return self.usb_access()
 
     def files(self):
         """Say whether the files from DJI Assistant 2 are there, and how getting them goes."""
@@ -620,20 +634,26 @@ class App:
                 self._activation = result
 
 
+def _outside_environment():
+    """Return the environment for programs that are not part of the app."""
+    environment = dict(os.environ)
+    if getattr(sys, "frozen", False) and sys.platform.startswith("linux"):
+        # They must not load the libraries that came with a packaged app.
+        environment.pop("LD_LIBRARY_PATH", None)
+        if original := environment.get("LD_LIBRARY_PATH_ORIG"):
+            environment["LD_LIBRARY_PATH"] = original
+    return environment
+
+
 def _open_outside(target):
     """Open a folder in the file manager or an address in the browser."""
     if sys.platform == "win32" and target.startswith("https://"):
         webbrowser.open(target)
         return
     command = FILE_MANAGERS.get(sys.platform, OTHER_FILE_MANAGER)[0]
-    environment = dict(os.environ)
-    if getattr(sys, "frozen", False) and sys.platform.startswith("linux"):
-        # Other programs must not load the libraries that came with a packaged app.
-        environment.pop("LD_LIBRARY_PATH", None)
-        if original := environment.get("LD_LIBRARY_PATH_ORIG"):
-            environment["LD_LIBRARY_PATH"] = original
     # Explorer reports a failure even when it worked, so the result is not checked.
-    subprocess.Popen([command, target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=environment)
+    subprocess.Popen([command, target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     env=_outside_environment())
 
 
 def make_server(app, port=0):
@@ -708,6 +728,7 @@ def make_server(app, port=0):
                 r"/api/firmware/([a-z0-9_-]+)/show/([0-9.]+)": app.show_download,
                 r"/api/firmware/([a-z0-9_-]+)/remove/([0-9.]+)": app.remove_download,
                 r"/api/device/choose": lambda: app.choose_device(self._body()),
+                r"/api/device/access/allow": app.allow_usb,
                 r"/api/settings/(find|choose|updates|beta)/(on|off)": app.set_option,
                 r"/api/settings/driver/(auto|winusb|dji)": app.choose_driver,
                 r"/api/zadig/check": app.check_zadig,

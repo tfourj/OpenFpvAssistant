@@ -11,7 +11,7 @@ VENDOR = 0x2CA3
 BAUD_RATE = 115200
 READ_SIZE = 16384
 NOT_RESPONDING = "the device is not responding, turn it on and reconnect the cable"
-NO_ACCESS = "no permission to open the device, add the udev rule from Settings and reconnect it"
+NO_ACCESS = "no permission to open the device, allow USB access in Settings"
 NO_DRIVER = "Windows has no driver for this device that the app can use, see USB driver in Settings"
 RESET_WAIT = 8.0
 

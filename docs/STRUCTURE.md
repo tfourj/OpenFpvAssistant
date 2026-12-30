@@ -6,7 +6,7 @@
 |---|---|
 | `src/openfpvassistant/duml.py` | Packs and finds DUML packets |
 | `src/openfpvassistant/transport.py` | Finds and opens devices over USB bulk or serial |
-| `src/openfpvassistant/udev.py` | Checks on Linux whether the user may open DJI devices |
+| `src/openfpvassistant/udev.py` | Checks on Linux whether the user may open DJI devices and adds the udev rule |
 | `src/openfpvassistant/zadig.py` | Downloads, checks and opens Zadig on Windows |
 | `src/openfpvassistant/windriver.py` | Finds the device's driver on Windows and picks how to open it |
 | `src/openfpvassistant/usb0.py` | Opens devices through the Windows driver from DJI Assistant 2 |

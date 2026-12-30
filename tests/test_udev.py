@@ -1,6 +1,8 @@
 import errno
 import json
+import os
 import shlex
+import sys
 
 import pytest
 import usb.core
@@ -58,7 +60,7 @@ def test_command_keeps_the_rules_whole():
     assert shlex.split(udev.command())[2:4] == list(udev.RULES)
 
 
-@pytest.mark.parametrize("platform, message", [("linux", "udev rule"), ("darwin", "another app")])
+@pytest.mark.parametrize("platform, message", [("linux", "USB access"), ("darwin", "another app")])
 def test_says_when_the_rule_is_missing(monkeypatch, platform, message):
     class Refused:
         idProduct = 0x0020
@@ -84,3 +86,55 @@ def test_settings_page_gets_the_status(client, rules, monkeypatch):
     assert json.loads(client("/api/device/access")[1])["state"] == "reconnect"
     monkeypatch.setattr(udev.sys, "platform", "darwin")
     assert json.loads(client("/api/device/access")[1]) is None
+
+
+@pytest.fixture
+def system(rules, tmp_path, monkeypatch):
+    """Programs that stand in for pkexec and udevadm, so nothing on this computer is changed."""
+    programs = tmp_path / "programs"
+    programs.mkdir()
+
+    def add(name, text):
+        (programs / name).write_text(f"#!/bin/sh\n{text}\n")
+        (programs / name).chmod(0o755)
+
+    add("pkexec", 'exec "$@"')
+    add("udevadm", f'echo "$1" >> {tmp_path}/udevadm.txt')
+    monkeypatch.setattr(udev, "FILE", str(rules))
+    monkeypatch.setenv("PATH", f"{programs}:{os.environ['PATH']}")
+    return add
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a shell")
+def test_allow_adds_the_rule_and_applies_it(system, rules, tmp_path):
+    udev.allow(dict(os.environ))
+    assert rules.read_text().splitlines() == list(udev.RULES)
+    assert rules.stat().st_mode & 0o777 == 0o644
+    assert (tmp_path / "udevadm.txt").read_text().split() == ["control", "trigger", "settle"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a shell")
+@pytest.mark.parametrize("text, message", [
+    ("exit 126", "not given"), ("exit 127", "manually"), ("echo 'read-only' >&2; exit 2", "read-only"),
+])
+def test_allow_says_why_it_failed(system, rules, text, message):
+    system("pkexec", text)
+    with pytest.raises(udev.AccessError, match=message):
+        udev.allow(dict(os.environ))
+    assert not rules.exists()
+
+
+def test_allow_without_pkexec(monkeypatch):
+    def missing(*args, **options):
+        raise FileNotFoundError
+
+    monkeypatch.setattr(udev.subprocess, "run", missing)
+    with pytest.raises(udev.AccessError, match="manually"):
+        udev.allow({})
+
+
+def test_settings_page_can_allow_it(client, rules, monkeypatch):
+    monkeypatch.setattr(udev, "allow", lambda environment: rules.write_text(udev.RULES[0]))
+    assert json.loads(client("/api/device/access/allow", "POST")[1])["state"] == "ready"
+    monkeypatch.setattr(udev.sys, "platform", "darwin")
+    assert client("/api/device/access/allow", "POST")[0] != 200
