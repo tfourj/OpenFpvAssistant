@@ -1,0 +1,57 @@
+# OpenDjiAssistant
+
+An open source replacement for DJI Assistant 2, starting with the DJI Goggles 3. Not made or endorsed by DJI.
+
+| Feature | State |
+|---|---|
+| List, compare and download firmware | Works |
+| Show product, firmware module, serial number and activation status | Written from Assistant's code, not tried on real goggles yet |
+| Install an update | Not included, [traced in part](docs/protocol.md#update) |
+| Activate | Not included, [traced in part](docs/protocol.md#activation) |
+
+The app can only send the two read requests in `device.py`, so it cannot change anything on a device.
+
+## Install
+
+Needs Python 3.10 or newer.
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -e .
+.venv/bin/opendjiassistant
+```
+
+On Windows, use `.venv\Scripts\` instead of `.venv/bin/`. Only macOS has been tried so far.
+
+The firmware commands need a file from the macOS version of DJI Assistant 2, version 2.1.43.0. If the app is not in
+Applications, or you use Windows or Linux, copy `Contents/MacOS/DJIService` out of it and point to the copy:
+
+```sh
+export OPENDJI_SERVICE=path/to/DJIService
+```
+
+The app reads the value DJI's server checks requests with from that file. The value is never shown or saved, and it is
+not in this repo. No login or serial number is sent.
+
+## Use
+
+```sh
+opendjiassistant                                  # app window
+opendjiassistant app --demo                       # app window with pretend goggles
+opendjiassistant info                             # connected device
+opendjiassistant list
+opendjiassistant compare 01.00.1600 01.00.1700
+opendjiassistant download 01.00.1700
+```
+
+Close DJI Assistant 2 before connecting a device, since only one app can use the USB interface. Downloads go to
+`~/Downloads`, and a module is kept only when its size and MD5 match DJI's config.
+
+## Test
+
+```sh
+.venv/bin/pip install -e '.[test]'
+.venv/bin/pytest
+```
+
+See [docs/STRUCTURE.md](docs/STRUCTURE.md) for the files and [docs/protocol.md](docs/protocol.md) for the protocol.

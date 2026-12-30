@@ -1,0 +1,15 @@
+# Structure
+
+| Path | Contents |
+|---|---|
+| `src/opendjiassistant/duml.py` | Packs and finds DUML packets |
+| `src/opendjiassistant/transport.py` | Finds and opens devices over USB bulk or serial |
+| `src/opendjiassistant/device.py` | Read requests and their replies |
+| `src/opendjiassistant/signing.py` | Reads the signing value from an installed DJI Assistant 2 |
+| `src/opendjiassistant/firmware.py` | Version list, signed config and checked downloads |
+| `src/opendjiassistant/server.py` | Local server behind the app window |
+| `src/opendjiassistant/web/index.html` | App window |
+| `src/opendjiassistant/cli.py` | Commands |
+| `src/opendjiassistant/simulator.py` | Pretend goggles for tests and `--demo` |
+| `docs/protocol.md` | What was traced in DJI Assistant 2 |
+| `tests/` | Tests, run without a device or network |
