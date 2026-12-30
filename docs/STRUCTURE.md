@@ -27,6 +27,6 @@
 | `src/openfpvassistant/web/icon.svg` | App icon, drawn for this project |
 | `src/openfpvassistant/web/icon.png` | The same icon as the window uses it |
 | `src/openfpvassistant/cli.py` | Commands |
-| `src/openfpvassistant/simulator.py` | Pretend goggles and activation server for tests and `--demo` |
+| `src/openfpvassistant/simulator.py` | Pretend devices and activation server for tests and `--demo` |
 | `docs/protocol.md` | What was traced in DJI Assistant 2 |
 | `tests/` | Tests, run without a device or network |
