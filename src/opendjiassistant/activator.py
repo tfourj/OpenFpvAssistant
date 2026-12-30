@@ -1,9 +1,10 @@
-"""Runs an activation from start to finish. For now it only accepts simulated goggles and a simulated server."""
+"""Runs an activation from start to finish. For now it only accepts simulated goggles and a server on this computer."""
 
 import time
 
 from . import activation
 from .activation import ActivationError
+from .activation_server import ActivationServer
 from .device import MODULES, PC, Device, DeviceError
 from .duml import IS_REPLY, MAX_LENGTH, NEEDS_REPLY, OVERHEAD, Packet
 from .simulator import SimulatedGoggles, SimulatedServer
@@ -14,7 +15,7 @@ COMMAND = (0x00, 0x32, NEEDS_REPLY | 2)
 class Activator(Device):
     def __init__(self, transport, server, wait=5.0, quiet=1.0):
         # An activation probably cannot be undone, so real goggles stay locked out until this is proven.
-        if type(transport) is not SimulatedGoggles or type(server) is not SimulatedServer:
+        if type(transport) is not SimulatedGoggles or type(server) not in (SimulatedServer, ActivationServer):
             raise TypeError("activation only works with simulated goggles and a simulated server")
         super().__init__(transport)
         self._server = server
