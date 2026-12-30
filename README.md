@@ -7,9 +7,11 @@
 An open source alternative to [DJI Assistant 2 (Consumer Drones Series)](https://www.dji.com/downloads/softwares/dji-assistant-2-consumer-drones-series)
 for FPV goggles and air units. It does not replace the older FPV Series app.
 
-| Start page | Device and firmware | Activation |
-|:---:|:---:|:---:|
-| <img src="docs/images/home.png" alt="Start page with a connected device and the firmware browser"> | <img src="docs/images/device.png" alt="Device details and firmware versions"> | <img src="docs/images/activation.png" alt="Activation dialog"> |
+| Start page | Device and firmware |
+|:---:|:---:|
+| <img src="docs/images/home.png" alt="Start page with a connected device and the firmware browser"> | <img src="docs/images/device.png" alt="Device details and firmware versions"> |
+| **Activation** | **Settings** |
+| <img src="docs/images/activation.png" alt="Activation dialog"> | <img src="docs/images/settings.png" alt="Settings with device, account and storage"> |
 
 </div>
 
