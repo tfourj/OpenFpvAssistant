@@ -5,6 +5,7 @@ import struct
 import time
 from dataclasses import dataclass
 
+from . import log
 from .duml import NEEDS_REPLY, Address, Decoder, Packet
 from .transport import StuckError, TransportError, find_ports, reset_stuck
 
@@ -104,9 +105,10 @@ class Device:
         for _ in range(tries):
             self._sequence = self._sequence % 0xFFFF + 1
             packet = Packet(PC, receiver, self._sequence, flags, command_set, number, payload)
-            self._transport.write(packet.pack())
+            self._send(packet)
             reply = self._wait(packet, timeout)
             if reply is None:
+                log.add("usb", f"no reply to number {packet.sequence} in {timeout:g} s")
                 continue
             if not reply.payload:
                 raise DeviceError("the device sent an empty reply")
@@ -115,11 +117,21 @@ class Device:
             return reply.sender, reply.payload
         raise DeviceError("no reply from the device")
 
+    def _send(self, packet):
+        log.packet("sent", packet)
+        self._transport.write(packet.pack())
+
+    def _receive(self, timeout):
+        packets = self._decoder.feed(self._transport.read(timeout))
+        for packet in packets:
+            log.packet("got", packet)
+        return packets
+
     def _wait(self, sent, timeout):
         end = time.monotonic() + timeout
         while (left := end - time.monotonic()) > 0:
             reply = None
-            for packet in self._decoder.feed(self._transport.read(left)):
+            for packet in self._receive(left):
                 same = (packet.sequence, packet.command_set, packet.command)
                 if packet.is_reply and same == (sent.sequence, sent.command_set, sent.command):
                     reply = packet
@@ -145,6 +157,7 @@ class Device:
             activated, serial = parse_activation(self.request(ReadCommand.ACTIVATION, modules.activation)[1])
         except DeviceError:
             activated = serial = None
+        log.hide(serial)
         return DeviceInfo(board, product, loader, firmware, activated, serial)
 
     def package(self, product):
@@ -170,16 +183,18 @@ class Listener(Device):
         info = self.info()
         end = time.monotonic() + seconds
         while (left := end - time.monotonic()) > 0:
-            for packet in self._decoder.feed(self._transport.read(min(left, 0.5))):
+            for packet in self._receive(min(left, 0.5)):
                 if not packet.is_reply:
                     self._pushed(packet)
         return info, self.pushed
 
 
 def _open(port):
+    log.add("usb", f"opening {port.name}, product {port.product:#06x}")
     try:
         return port.open()
     except StuckError:
+        log.add("usb", f"{port.name} answers nothing, resetting its USB link")
         return reset_stuck(port).open()
 
 
@@ -195,6 +210,8 @@ def listen_connected(seconds):
 
 def use_connected(kind, action):
     ports = find_ports()
+    if not ports:
+        log.add("usb", "no DJI device found")
     errors = []
     for port in ports:
         try:

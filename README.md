@@ -10,7 +10,7 @@ trademarks of their owner and are used here only to say what the app works with.
 | Feature | State |
 |---|---|
 | List, compare and download firmware | Works |
-| Show product, firmware module, serial number and activation status | Works |
+| Show product, firmware, serial number and activation status | Works |
 | Sign in to a DJI account | Shows DJI's captcha, not tried with DJI yet |
 | Activate goggles | [Traced from the code](docs/protocol.md#activation), not tried with DJI yet |
 | Install an update | Not included, [traced in part](docs/protocol.md#update) |
@@ -81,6 +81,9 @@ MD5 match DJI's config.
 Signing in sends the email and password once to DJI's account server. Only the user ID is saved. Without a sign in here,
 the app uses the account from DJI Assistant 2. If DJI asks for a captcha, solve it in
 the app window. It comes from DJI and Google, and only Google's kind is supported.
+
+**Logs** in the app window lists USB messages, requests and errors since the app was started. They are kept in memory
+only and leave out passwords, serial numbers, user IDs and keys, so they can be added to a bug report.
 
 ## Legal
 

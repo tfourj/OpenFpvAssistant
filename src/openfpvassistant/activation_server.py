@@ -5,6 +5,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from . import log
 from .activation import ActivationError
 
 DJI = "https://active.dji.com"
@@ -31,6 +32,7 @@ class ActivationServer:
 
     def post(self, body, headers):
         """Send the request once. It is never repeated, since the first one may have counted."""
+        log.add("web", f"POST {self._url}, {len(body)} bytes")
         request = urllib.request.Request(self._url, data=body, headers=headers, method="POST")
         try:
             with self._opener.open(request, timeout=TIMEOUT) as response:
@@ -42,4 +44,5 @@ class ActivationServer:
             raise ActivationError(2, str(e))
         if len(raw) > MAX_REPLY:
             raise ActivationError(2, "the reply is larger than expected")
+        log.add("web", f"reply from {PATH}: {len(raw)} bytes")
         return raw

@@ -3,7 +3,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from openfpvassistant import account
+from openfpvassistant import account, log
 
 
 @pytest.fixture(autouse=True)
@@ -12,6 +12,12 @@ def account_file(tmp_path, monkeypatch):
     path = tmp_path / "saved" / "account.json"
     monkeypatch.setattr(account, "account_file", lambda: str(path))
     return path
+
+
+@pytest.fixture(autouse=True)
+def empty_log(monkeypatch):
+    log.clear()
+    monkeypatch.setattr(log, "_hidden", set())
 
 
 @pytest.fixture

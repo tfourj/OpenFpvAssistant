@@ -6,11 +6,12 @@ import os
 import re
 import secrets
 import threading
+import traceback
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 
-from . import account, connected, firmware, login, signing
+from . import account, connected, firmware, log, login, signing
 from .activator import Activator, BlockReader
 from .device import MODULES, NO_PACKAGE, Device, DeviceError, read_connected
 from .simulator import SimulatedGoggles, SimulatedServer
@@ -21,6 +22,8 @@ EXPECTED = (
     DeviceError, TransportError, OSError,
 )
 MAX_BODY = 16 * 1024
+# The page asks for these again and again while something runs.
+POLLED = ("/api/job", "/api/activation")
 
 
 class App:
@@ -133,8 +136,10 @@ class App:
                 product, version, value, folder,
                 lambda done, total: self._update(done=done, total=total),
             )
+            log.add("app", f"{version} saved and verified in {folder}")
             self._update(state="done", folder=folder)
         except EXPECTED as e:
+            log.add("error", f"{version}: {e}")
             self._update(state="failed", error=str(e))
         except Exception:
             self._update(state="failed", error="the download stopped unexpectedly")
@@ -177,6 +182,7 @@ class App:
 
     def _activate(self, found):
         def progress(step):
+            log.add("app", step)
             with self._lock:
                 self._activation["step"] = step
 
@@ -192,6 +198,7 @@ class App:
         except EXPECTED as e:
             result["error"] = str(e)
         finally:
+            log.add("error" if "error" in result else "app", result.get("error", "the goggles are activated"))
             with self._lock:
                 self._activation = result
 
@@ -237,6 +244,7 @@ def make_server(app, port=0):
             self._answer({
                 r"/api/device": app.device,
                 r"/api/job": app.job,
+                r"/api/logs/([0-9]{1,15})": lambda after: {"entries": log.entries(int(after))},
                 r"/api/account": app.account,
                 r"/api/activation": app.activation,
                 r"/api/firmware/([a-z0-9_-]+)": app.releases,
@@ -246,6 +254,7 @@ def make_server(app, port=0):
 
         def do_POST(self):
             self._answer({
+                r"/api/logs/clear": lambda: log.clear() or {},
                 r"/api/firmware/([a-z0-9_-]+)/download/([0-9.]+)": app.start_download,
                 r"/api/account/sign-in": lambda: app.sign_in(self._body()),
                 r"/api/account/sign-out": app.sign_out,
@@ -271,10 +280,18 @@ def make_server(app, port=0):
                 return
             for pattern, action in routes.items():
                 if match := re.fullmatch(pattern, self.path):
+                    if self.path not in POLLED and not self.path.startswith("/api/logs/"):
+                        log.add("app", f"{self.command} {self.path}")
                     try:
-                        self._json(200, action(*match.groups()))
+                        status, result = 200, action(*match.groups())
                     except EXPECTED as e:
-                        self._json(502, {"error": str(e)})
+                        log.add("error", str(e))
+                        status, result = 502, {"error": str(e)}
+                    except Exception as e:
+                        # Without the message, which could repeat something that was sent.
+                        log.add("error", type(e).__name__ + "\n" + "".join(traceback.format_tb(e.__traceback__)))
+                        status, result = 500, {"error": "something unexpected went wrong, see Logs"}
+                    self._json(status, result)
                     return
             self._json(404, {"error": "not found"})
 

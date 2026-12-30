@@ -13,7 +13,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-from . import signing
+from . import log, signing
 from .activation import APP_VERSION, check_user_id
 
 HOST = "https://account-api.dji.com"
@@ -117,6 +117,7 @@ class Session:
     def post(self, path, form):
         headers = build_headers(self._key, self._device_id, str(uuid.uuid4()), int(time.time() * 1000))
         body = urllib.parse.urlencode(form).encode()
+        log.add("web", f"POST {self._host}{path} with {', '.join(form)}")
         request = urllib.request.Request(self._host + path, body, headers, method="POST")
         try:
             # A redirect could send the password somewhere else.
@@ -129,7 +130,9 @@ class Session:
             raise LoginError(f"cannot reach DJI's server: {e}") from None
         if len(raw) > MAX_REPLY:
             raise LoginError("the reply is larger than expected")
-        return parse_reply(raw)
+        code, data = parse_reply(raw)
+        log.add("web", f"reply from {path}: code {code}, {len(raw)} bytes")
+        return code, data
 
     def captcha(self):
         """Return whether DJI wants a captcha before any sign in, and the one it wants."""
@@ -171,6 +174,7 @@ def sign_in(account, password, device_id, key, solved=None, host=HOST):
         raise LoginError("the email address or password is too long")
     if solved is not None and not 0 < len(solved) <= MAX_CAPTCHA:
         raise LoginError("the captcha result is not valid")
+    log.hide(account)
     session = Session(device_id, key, host)
     # Assistant sends 86 for Chinese phone numbers and nothing for email addresses.
     area = "86" if re.fullmatch(r"1\d{10}", account) else ""

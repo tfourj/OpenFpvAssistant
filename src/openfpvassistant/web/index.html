@@ -33,6 +33,7 @@
   .brand b { font-weight: 800; margin-right: .3em; }
   .menu { position: relative; }
   #account, #refresh { margin-right: -14px; }
+  .bar .tools { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
   #back { margin-left: -14px; }
   .menu > div {
     position: absolute; right: 0; top: calc(100% + 6px); z-index: 1; padding: 6px; white-space: nowrap;
@@ -107,10 +108,18 @@
   .error { color: var(--bad); margin: 0; overflow-wrap: anywhere; }
   progress { width: 100%; height: 8px; accent-color: var(--accent); }
   .empty { margin: 0; color: var(--muted); }
-  #job { margin-bottom: 20px; }
+  #job, #logs { margin-bottom: 20px; }
+  #entries {
+    height: 320px; margin: 0; overflow: auto; font: 12px/1.6 ui-monospace, Menlo, Consolas, monospace;
+    white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  #entries time, #entries .kind { color: var(--muted); }
+  #entries .bad { color: var(--bad); }
   @media (max-width: 560px) {
     .bar, main { padding-left: 16px; padding-right: 16px; }
-    .brand { font-size: 16px; }
+    .brand { font-size: 14px; }
+    .bar .tools button { padding: 6px 8px; }
+    #account { margin-right: -8px; }
     dialog { padding: 44px 24px 28px; }
   }
 </style>
@@ -118,12 +127,23 @@
 <body>
 <div class="bar"><div>
   <div class="brand"><b>OpenFpv</b>Assistant</div>
-  <div class="menu">
-    <button id="account" class="plain" hidden></button>
-    <div id="account-menu" hidden><button id="account-action" class="plain"></button></div>
+  <div class="tools">
+    <button id="show-logs" class="plain" aria-expanded="false" aria-controls="logs">Logs</button>
+    <div class="menu">
+      <button id="account" class="plain" hidden></button>
+      <div id="account-menu" hidden><button id="account-action" class="plain"></button></div>
+    </div>
   </div>
 </div></div>
 <main>
+  <section id="logs" class="panel" hidden>
+    <div class="head">
+      <h2>Logs</h2>
+      <button id="copy-logs" class="end">Copy</button>
+      <button id="clear-logs">Clear</button>
+    </div>
+    <div id="entries" tabindex="0" role="log" aria-label="Logs"></div>
+  </section>
   <section id="job" class="panel" hidden aria-live="polite"></section>
   <div id="home">
     <div class="head">
@@ -519,6 +539,58 @@ function signInForm(then) {
   return form;
 }
 
+let lastEntry = 0;
+let logTimer = null;
+
+function logLine({ time, kind, text }) {
+  const date = new Date(time * 1000);
+  const clock = date.toLocaleTimeString("en-GB") + "." + String(date.getMilliseconds()).padStart(3, "0");
+  return make("div", { className: kind === "error" ? "bad" : "" },
+    make("time", { textContent: clock }),
+    make("span", { className: "kind", textContent: ` ${kind.padEnd(5)} ` }),
+    text);
+}
+
+async function loadLogs() {
+  clearTimeout(logTimer);
+  const list = $("entries");
+  // Keep the place of someone reading older entries.
+  const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+  try {
+    const { entries } = await api(`logs/${lastEntry}`);
+    // A second request may have added some of these in the meantime.
+    const fresh = entries.filter(entry => entry.id > lastEntry);
+    if (fresh.length) lastEntry = fresh.at(-1).id;
+    list.append(...fresh.map(logLine));
+    while (list.childElementCount > 2000) list.firstChild.remove();
+    if (atEnd && fresh.length) list.scrollTop = list.scrollHeight;
+  } catch { /* The app was closed, the entries so far stay readable. */ }
+  clearTimeout(logTimer);
+  if (!$("logs").hidden) logTimer = setTimeout(loadLogs, 1000);
+}
+
+$("show-logs").onclick = () => {
+  const open = $("logs").hidden;
+  $("logs").hidden = !open;
+  $("show-logs").setAttribute("aria-expanded", open);
+  if (open) loadLogs();
+};
+$("copy-logs").onclick = async () => {
+  const text = [...$("entries").children].map(entry => entry.textContent).join("\n");
+  try {
+    await navigator.clipboard.writeText(text);
+    $("copy-logs").textContent = "Copied";
+  } catch {
+    $("copy-logs").textContent = "Could not copy";
+  }
+  setTimeout(() => $("copy-logs").textContent = "Copy", 1500);
+};
+$("clear-logs").onclick = async () => {
+  try {
+    await api("logs/clear", "POST");
+    $("entries").replaceChildren();
+  } catch { /* Nothing was cleared. */ }
+};
 $("refresh").onclick = loadDevice;
 $("back").onclick = closeProduct;
 $("activation-close").onclick = () => $("activation").close();

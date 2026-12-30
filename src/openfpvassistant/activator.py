@@ -42,7 +42,7 @@ class BlockReader(Device):
         """Read pushes until done() is true or this much time has passed."""
         end = time.monotonic() + seconds
         while not done() and (left := end - time.monotonic()) > 0:
-            for packet in self._decoder.feed(self._transport.read(min(left, 0.1))):
+            for packet in self._receive(min(left, 0.1)):
                 if not packet.is_reply:
                     self._pushed(packet)
 
@@ -96,7 +96,7 @@ class Activator(BlockReader):
             reply = Packet(
                 PC, packet.sender, packet.sequence, IS_REPLY | packet.flags & 0x0F, *COMMAND[:2], b"\0",
             )
-            self._transport.write(reply.pack())
+            self._send(reply)
         return known
 
     def activate(self, user_id, progress=lambda text: None, serial=None, package=None, keep=lambda reply: None):

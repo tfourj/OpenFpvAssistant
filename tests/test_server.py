@@ -42,6 +42,22 @@ def test_other_sites_are_refused(client, headers):
     assert client("/api/firmware/zv902/download/01.00.1600", "POST", **headers)[0] == 403
 
 
+def test_logs(client, monkeypatch):
+    client("/api/device")
+    client("/api/account/sign-in", "POST", VALUES)
+    client("/api/job")
+    monkeypatch.setattr(client.app, "sign_out", lambda: {}["private"])
+    assert client("/api/account/sign-out", "POST")[0] == 500
+    entries = json.loads(client("/api/logs/0")[1])["entries"]
+    shown = "\n".join(entry["text"] for entry in entries)
+    assert "GET /api/device" in shown and "POST /api/account/sign-in" in shown and "KeyError" in shown
+    assert not any(value in shown for value in ("hunter2", "a@example.com", "/api/job", "/api/logs", "DEMO0000"))
+    assert json.loads(client(f"/api/logs/{entries[-1]['id']}")[1]) == {"entries": []}
+    assert client("/api/logs/0", **{"X-Token": "wrong"})[0] == 403
+    assert client("/api/logs/clear", "POST")[0] == 200
+    assert json.loads(client("/api/logs/0")[1]) == {"entries": []}
+
+
 def test_download_needs_post(client):
     assert client("/api/firmware/zv902/download/01.00.1600")[0] == 404
 

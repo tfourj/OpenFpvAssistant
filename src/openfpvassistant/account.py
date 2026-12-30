@@ -8,7 +8,7 @@ import struct
 import sys
 import uuid
 
-from . import login, signing
+from . import log, login, signing
 from .activation import check_user_id
 from .aes import decrypt
 
@@ -87,8 +87,11 @@ def saved_user_id():
 def current_user_id(service=None):
     """Return (user ID, source), where a sign in here comes before Assistant's."""
     if user_id := saved_user_id():
+        log.hide(user_id)
         return user_id, "app"
-    return read_user_id(service), "assistant"
+    user_id = read_user_id(service)
+    log.hide(user_id)
+    return user_id, "assistant"
 
 
 def decrypt_setting(key, text):

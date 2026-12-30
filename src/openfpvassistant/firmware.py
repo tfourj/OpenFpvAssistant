@@ -14,6 +14,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 
+from . import log
 from .signing import HOST
 
 LIST_PATH = "/getfile/getallfile"
@@ -23,6 +24,10 @@ APP_VERSION = "da2/csm/2.1.43.0"
 MAX_REPLY = 1024 * 1024
 CHUNK = 1024 * 1024
 TIMEOUT = 30.0
+
+
+# The other request fields are left out of the logs, one of them is the signature.
+LOGGED = ("product_id", "product_version", "module_id", "module_version", "filename")
 
 
 class FirmwareError(Exception):
@@ -74,9 +79,12 @@ def _sign(signing_value, *parts):
 
 @contextlib.contextmanager
 def _open(path, query, headers=None):
+    shown = " ".join(f"{name}={value}" for name, value in query if name in LOGGED)
+    log.add("web", f"GET {HOST}{path} {shown}")
     request = urllib.request.Request(f"{HOST}{path}?{urllib.parse.urlencode(query)}", headers=headers or {})
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+            log.add("web", f"reply from {path}: HTTP {response.status}")
             yield response
     except urllib.error.HTTPError as e:
         raise FirmwareError(f"DJI's server returned HTTP {e.code}")
