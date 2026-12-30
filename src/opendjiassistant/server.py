@@ -10,14 +10,16 @@ from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 
-from . import account, firmware, signing
+from . import account, firmware, login, signing
 from .device import Device, DeviceError, read_connected
 from .simulator import SimulatedGoggles
 from .transport import TransportError
 
 EXPECTED = (
-    firmware.FirmwareError, signing.SigningError, account.AccountError, DeviceError, TransportError, OSError,
+    firmware.FirmwareError, signing.SigningError, account.AccountError, login.LoginError,
+    DeviceError, TransportError, OSError,
 )
+MAX_BODY = 4096
 
 
 class App:
@@ -28,11 +30,39 @@ class App:
         self._usb = threading.Lock()
         self._lock = threading.Lock()
         self._job = {"state": "idle"}
+        self._demo_signed_in = False
 
     def device(self):
         with self._usb:
             info = Device(SimulatedGoggles()).info() if self.demo else read_connected()
         return {"device": asdict(info) if info else None, "demo": self.demo}
+
+    def account(self):
+        """Say whether a user ID is available and where it came from, without the ID itself."""
+        if self.demo:
+            return {"source": "app" if self._demo_signed_in else None}
+        try:
+            return {"source": account.current_user_id(self.service)[1]}
+        except (account.AccountError, signing.SigningError):
+            return {"source": None}
+
+    def sign_in(self, values):
+        name, password = values.get("account"), values.get("password")
+        if not isinstance(name, str) or not isinstance(password, str):
+            raise login.LoginError("enter an email address and a password")
+        if self.demo:
+            # The demo contacts nobody and forgets what was typed.
+            self._demo_signed_in = True
+        else:
+            account.sign_in(name, password, self.service)
+        return self.account()
+
+    def sign_out(self):
+        if self.demo:
+            self._demo_signed_in = False
+        else:
+            account.sign_out()
+        return self.account()
 
     def releases(self, product):
         value = signing.read_signing_value(self.service)
@@ -122,12 +152,29 @@ def make_server(app, port=0):
             self._answer({
                 r"/api/device": app.device,
                 r"/api/job": app.job,
+                r"/api/account": app.account,
                 r"/api/firmware/([a-z0-9_-]+)": app.releases,
                 r"/api/firmware/([a-z0-9_-]+)/changes/([0-9.]+)/([0-9.]+)": app.changes,
             })
 
         def do_POST(self):
-            self._answer({r"/api/firmware/([a-z0-9_-]+)/download/([0-9.]+)": app.start_download})
+            self._answer({
+                r"/api/firmware/([a-z0-9_-]+)/download/([0-9.]+)": app.start_download,
+                r"/api/account/sign-in": lambda: app.sign_in(self._body()),
+                r"/api/account/sign-out": app.sign_out,
+            })
+
+        def _body(self):
+            length = self.headers.get("Content-Length", "")
+            if not length.isdecimal() or int(length) > MAX_BODY:
+                raise login.LoginError("the request is too long")
+            try:
+                values = json.loads(self.rfile.read(int(length)))
+            except ValueError:
+                values = None
+            if not isinstance(values, dict):
+                raise login.LoginError("the request is not valid")
+            return values
 
         def _answer(self, routes):
             if not self._allowed():

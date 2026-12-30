@@ -32,6 +32,14 @@
   button:hover:not(:disabled) { border-color: var(--accent); }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button:disabled { opacity: .5; cursor: default; }
+  form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 16px 0 0; }
+  label { display: grid; gap: 4px; flex: 1 1 200px; font-size: 13px; color: var(--muted); }
+  input {
+    font: inherit; font-size: 15px; color: var(--text); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 7px; padding: 6px 10px; min-width: 0;
+  }
+  input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  form .error { flex-basis: 100%; }
   button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   ul { list-style: none; margin: 0; padding: 0; }
   li { padding: 16px 0; border-top: 1px solid var(--line); }
@@ -56,6 +64,7 @@
     </header>
     <div id="device"></div>
   </section>
+  <section id="account" aria-live="polite"></section>
   <section id="job" hidden aria-live="polite"></section>
   <section id="firmware"><p class="empty">Loading firmware…</p></section>
 </main>
@@ -72,11 +81,12 @@ function make(tag, props = {}, ...children) {
   return node;
 }
 
-async function api(path, method = "GET") {
-  const reply = await fetch("/api/" + path, { method, headers: { "X-Token": token } });
-  const body = await reply.json();
-  if (!reply.ok) throw new Error(body.error);
-  return body;
+async function api(path, method = "GET", values) {
+  const body = values && JSON.stringify(values);
+  const reply = await fetch("/api/" + path, { method, headers: { "X-Token": token }, body });
+  const result = await reply.json();
+  if (!reply.ok) throw new Error(result.error);
+  return result;
 }
 
 const megabytes = bytes => (bytes / 1e6).toFixed(1) + " MB";
@@ -175,7 +185,53 @@ function showJob(job) {
   }
 }
 
+function showAccount({ source }) {
+  const states = { app: "Signed in", assistant: "Signed in through DJI Assistant 2" };
+  const header = make("header", {}, make("h2", { textContent: states[source] ?? "DJI account" }));
+  $("account").replaceChildren(header);
+  if (!source) {
+    $("account").append(signInForm());
+    return;
+  }
+  const button = make("button", { textContent: source === "app" ? "Sign out" : "Use another account" });
+  button.onclick = async () => {
+    button.disabled = true;
+    if (source === "app") {
+      try { showAccount(await api("account/sign-out", "POST")); }
+      catch (error) { $("account").append(problem(error)); button.disabled = false; }
+    } else {
+      button.remove();
+      $("account").append(signInForm());
+    }
+  };
+  header.append(button);
+}
+
+function signInForm() {
+  const name = make("input", { type: "text", name: "username", autocomplete: "username", required: true });
+  const password = make("input", {
+    type: "password", name: "password", autocomplete: "current-password", required: true,
+  });
+  const button = make("button", { className: "main", textContent: "Sign in" });
+  const form = make("form", {},
+    make("label", {}, "Email", name),
+    make("label", {}, "Password", password),
+    button);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    form.querySelector(".error")?.remove();
+    button.disabled = true;
+    const values = { account: name.value, password: password.value };
+    password.value = "";
+    try { showAccount(await api("account/sign-in", "POST", values)); }
+    catch (error) { form.append(problem(error)); password.focus(); }
+    button.disabled = false;
+  };
+  return form;
+}
+
 $("refresh").onclick = loadDevice;
+api("account").then(showAccount, error => $("account").replaceChildren(problem(error)));
 loadDevice();
 api("job").then(showJob, () => {});
 </script>
