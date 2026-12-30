@@ -19,7 +19,7 @@ from importlib import resources
 
 from . import __version__, about, account, activation, assistant, connected, firmware, known, log, login
 from . import releases as app_releases
-from . import signing, simulator, update
+from . import signing, simulator, udev, update
 from .activator import Activator, BlockReader
 from .cache import Cache, files_size
 from .device import MODULES, NO_PACKAGE, Device, DeviceError, use_connected
@@ -121,6 +121,10 @@ class App:
             return {"busy": False, "ports": []}
         finally:
             self._usb.release()
+
+    def usb_access(self):
+        """Say whether Linux lets the app open devices, or None where nothing is needed."""
+        return udev.status([] if self.demo else [port["name"] for port in self.ports()["ports"]])
 
     def files(self):
         """Say whether the files from DJI Assistant 2 are there, and how getting them goes."""
@@ -644,6 +648,7 @@ def make_server(app, port=0):
             self._answer({
                 r"/api/device": app.device,
                 r"/api/device/ports": app.ports,
+                r"/api/device/access": app.usb_access,
                 r"/api/downloads": app.queue,
                 r"/api/logs/([0-9]{1,15})": lambda after: {"entries": log.entries(int(after)), "file": log.saved_to()},
                 r"/api/settings": app.settings,

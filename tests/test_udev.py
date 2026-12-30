@@ -1,10 +1,11 @@
 import errno
+import json
 import shlex
 
 import pytest
 import usb.core
 
-from openfpvassistant import transport, udev
+from openfpvassistant import server, transport, udev
 
 
 @pytest.fixture
@@ -70,3 +71,14 @@ def test_says_when_the_rule_is_missing(monkeypatch, platform, message):
     monkeypatch.setattr(udev.sys, "platform", platform)
     with pytest.raises(transport.TransportError, match=message):
         transport.BulkTransport(Refused())
+
+
+def test_settings_page_gets_the_status(client, rules, monkeypatch):
+    client.app.demo = False
+    monkeypatch.setattr(server, "list_connected", lambda: [{"name": "usb:1:7", "kind": "usb", "product": 0x0020}])
+    monkeypatch.setattr(udev, "can_open", lambda name: name != "usb:1:7")
+    assert json.loads(client("/api/device/access")[1]) == {"state": "missing", "command": udev.command()}
+    rules.write_text(udev.RULES[0])
+    assert json.loads(client("/api/device/access")[1])["state"] == "reconnect"
+    monkeypatch.setattr(udev.sys, "platform", "darwin")
+    assert json.loads(client("/api/device/access")[1]) is None

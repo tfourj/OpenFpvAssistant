@@ -1375,13 +1375,33 @@ const showSettings = () => Promise.all([
 
 const fileSources = { installed: "From DJI Assistant 2", saved: "Saved in the app", chosen: "From your own copy" };
 
+const accessStates = {
+  ready: ["Allowed", "good"], reconnect: ["Reconnect the device", "bad"], missing: ["udev rule missing", "bad"],
+};
+
+/** Shows whether Linux lets the app open devices. Other systems need nothing. */
+function accessRow(access) {
+  const copy = make("button", { textContent: "Copy command", title: "Run it in a terminal, then reconnect the device" });
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(access.command);
+      copy.textContent = "Copied";
+    } catch { copy.textContent = "Could not copy"; }
+    setTimeout(() => copy.textContent = "Copy command", 1500);
+  };
+  const item = row("USB access", ...accessStates[access.state], ...(access.state === "missing" ? [copy] : []));
+  item.title = access.state === "missing" ? access.command : "";
+  return item;
+}
+
 async function statusRows() {
-  const [files, account] = await Promise.all([api("assistant"), api("account")]);
+  const [files, account, access] = await Promise.all([api("assistant"), api("account"), api("device/access")]);
   const add = make("button", { textContent: "Add", onclick: () => showFiles(files) });
   const signIn = make("button", { textContent: "Sign in", onclick: () => openSignIn(showSettings) });
   const signedIn = account.names[account.source] ?? accountNames[account.source];
   return [
     connected ? row("Device", names[connected.product] ?? connected.product, "good") : row("Device", "Not connected"),
+    ...(access ? [accessRow(access)] : []),
     files.ready ? row("Files from DJI", fileSources[files.source], "good")
       : row("Files from DJI", "Missing", "bad", add),
     account.source ? row("DJI account", signedIn, "good") : row("DJI account", "Not signed in", "", signIn),
