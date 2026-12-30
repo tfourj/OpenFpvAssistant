@@ -19,13 +19,13 @@ from importlib import resources
 
 from . import __version__, about, account, activation, assistant, connected, firmware, known, log, login
 from . import releases as app_releases
-from . import signing, simulator, update
+from . import signing, simulator, update, windriver
 from .activator import Activator, BlockReader
 from .cache import Cache, files_size
 from .device import MODULES, NO_PACKAGE, Device, DeviceError, use_connected
 from .settings import Settings
 from .simulator import SimulatedServer
-from .transport import TransportError, list_connected
+from .transport import TransportError, list_connected, usb_access
 
 EXPECTED = (
     firmware.FirmwareError, signing.SigningError, account.AccountError, login.LoginError,
@@ -59,6 +59,7 @@ class App:
         self.demo = bool(demo)
         self._cache = Cache(cache_folder)
         self._settings = Settings(settings_file, app_releases.is_beta(f"v{__version__}"))
+        windriver.choose(self._settings.get()["driver"])
         self._usb = threading.Lock()
         self._lock = threading.Lock()
         self._queue = []
@@ -121,6 +122,10 @@ class App:
             return {"busy": False, "ports": []}
         finally:
             self._usb.release()
+
+    def usb_access(self):
+        """Say whether the system lets the app open devices, or None where nothing is needed."""
+        return usb_access([] if self.demo else self.ports()["ports"])
 
     def files(self):
         """Say whether the files from DJI Assistant 2 are there, and how getting them goes."""
@@ -312,6 +317,11 @@ class App:
         if name == "choose" and value == "off":
             self._port = None
         return self.settings()
+
+    def choose_driver(self, name):
+        self._settings.set("driver", name)
+        windriver.choose(name)
+        return self.usb_access()
 
     def skip_release(self, tag):
         app_releases.page(tag)
@@ -647,6 +657,7 @@ def make_server(app, port=0):
             self._answer({
                 r"/api/device": app.device,
                 r"/api/device/ports": app.ports,
+                r"/api/device/access": app.usb_access,
                 r"/api/downloads": app.queue,
                 r"/api/logs/([0-9]{1,15})": lambda after: {"entries": log.entries(int(after)), "file": log.saved_to()},
                 r"/api/settings": app.settings,
@@ -676,6 +687,7 @@ def make_server(app, port=0):
                 r"/api/firmware/([a-z0-9_-]+)/remove/([0-9.]+)": app.remove_download,
                 r"/api/device/choose": lambda: app.choose_device(self._body()),
                 r"/api/settings/(find|choose|updates|beta)/(on|off)": app.set_option,
+                r"/api/settings/driver/(auto|winusb|dji)": app.choose_driver,
                 r"/api/storage/clear/(cache|logs)": app.clear_storage,
                 r"/api/storage/show": app.show_firmware_folder,
                 r"/api/release/skip/(v[0-9a-z.-]+)": app.skip_release,

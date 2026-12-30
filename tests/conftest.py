@@ -4,7 +4,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from openfpvassistant import account, assistant, log, signing
+from openfpvassistant import account, assistant, log, signing, windriver
 from openfpvassistant.server import App, make_server
 
 
@@ -22,6 +22,11 @@ def empty_log(monkeypatch):
     log.clear()
     monkeypatch.setattr(log, "_hidden", set())
     monkeypatch.setattr(log, "_path", None)
+
+
+@pytest.fixture(autouse=True)
+def automatic_driver(monkeypatch):
+    monkeypatch.setattr(windriver, "_chosen", windriver.AUTO)
 
 
 @pytest.fixture

@@ -7,15 +7,24 @@ from . import log
 from .account import write_private
 
 
+DRIVERS = ("auto", "winusb", "dji")
+
+
+def _is_valid(name, value):
+    if name == "driver":
+        return value in DRIVERS
+    return type(value) is (str if name == "skipped" else bool)
+
+
 class Settings:
     """Keeps the choices only until the app is closed without a path."""
 
     def __init__(self, path=None, beta=False):
         self._path = path
         self._lock = threading.Lock()
-        self._values = {"find": True, "choose": False, "updates": True, "beta": beta, "skipped": None}
+        self._values = {"find": True, "choose": False, "updates": True, "beta": beta, "skipped": None, "driver": "auto"}
         for name, value in self._load().items():
-            if type(value) is (str if name == "skipped" else bool) and name in self._values:
+            if name in self._values and _is_valid(name, value):
                 self._values[name] = value
 
     def get(self):
