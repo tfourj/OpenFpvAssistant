@@ -11,7 +11,7 @@
 | `src/openfpvassistant/device.py` | Read requests and their replies |
 | `src/openfpvassistant/activation.py` | Activation messages and server request |
 | `src/openfpvassistant/activator.py` | Runs an activation, or only its first part |
-| `src/openfpvassistant/connected.py` | Checks connected goggles, then activates them |
+| `src/openfpvassistant/connected.py` | Activates or updates connected goggles |
 | `src/openfpvassistant/activation_server.py` | Posts an activation request to DJI or a test server |
 | `src/openfpvassistant/account.py` | Keeps the DJI user ID, or reads it from Assistant's settings |
 | `src/openfpvassistant/login.py` | Signs in to a DJI account |

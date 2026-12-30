@@ -32,7 +32,8 @@ The app only sends the three read requests in `device.py` to a real device, exce
 sends goggles your DJI user ID once, shows what they answer and stops. `activate` also sends the goggles' serial number,
 firmware version and your user ID to DJI and writes DJI's reply to the goggles, after you type `activate`. **Start
 Activation** in the app window does the same. `update` sends a downloaded version to a Goggles N3 after you type `send`
-and installs it only after you type `install`. A failed installation can leave the goggles unusable.
+and installs it only after you type `install`. **Update** in the app window does the same and downloads the version
+first if needed. A failed installation can leave the goggles unusable.
 
 ## Install
 
