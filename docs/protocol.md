@@ -86,8 +86,8 @@ serial number's length is at 19 and the serial number at 20.
 
 ## Update
 
-From the code of Assistant and of the updater on a Goggles 3 with 01.00.1600. Only sending files with `0x2A` was tried
-on a Goggles N3 with 01.00.0100, after the older `0x07` and `0x08`. `0x83`, `0x84` and `0x85` were not tried yet.
+From the code of Assistant and of the updater on a Goggles 3 with 01.00.1600. One update was
+tried on a Goggles N3, from 01.00.0100 to 01.00.0900, and worked.
 The updater is module `0x1C`:5.
 
 1. `0x83` enters update mode. Two bytes of flags in the reply say which transfers work: bit 0 is FTP, bit 1 packets
@@ -175,6 +175,10 @@ A progress report has 3 bytes and then 8 for every module:
 | 9 | 1 | State of the module. Assistant treats 3 and everything from `0x33` as an error |
 | 10 | 1 | Percent of the module |
 
+The N3 answered `0x85` with 6 after 3 seconds and then reported every second. It restarted once, at 45 percent, was back
+16 seconds later and went on with stage 3. It ended with stage 4 and reason 1, 107 seconds after the start. Stage 6 did
+not come.
+
 Reasons 1 and 25 mean success. A Goggles 3 only sends 1, or 2 for any failure. Assistant also knows 3 for damaged
 firmware, 4 for the same version, 5 for cancelled, 6 for a timeout, 8 for the wrong device and 9 for a version that is
 too old.
@@ -186,7 +190,7 @@ it outside update mode, which does not matter for updates, since the N3 does not
 Assistant uses the same update method for the Goggles 3 and N3. The device checks DJI's signatures itself.
 
 `update` accepts a Goggles N3 or pretend goggles. The pretend ones follow these notes and so cannot prove them right. The
-goggles' side was read from a Goggles 3. On an N3, `0x83`, `0x84`, `0x85` and everything after them were not tried. The layout of
+goggles' side was read from a Goggles 3. What an N3 did is in the text above. The layout of
 `0x0C` is not known, so it is not sent.
 
 ### Restarts and failures

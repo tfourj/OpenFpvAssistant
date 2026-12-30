@@ -13,7 +13,7 @@ trademarks of their owner and are used here only to say what the app works with.
 | Show product, firmware, serial number and activation status | Works |
 | Sign in to a DJI account | Works, with Google's captcha when DJI asks for it |
 | Activate goggles | Works on a Goggles N3, see [how it works](docs/protocol.md#activation) |
-| Install an update | Goggles N3 only, sending works but installing is unproven, see [what is known](docs/protocol.md#update) |
+| Install an update | Works on a Goggles N3, tried once from 01.00.0100 to 01.00.0900, see [how it works](docs/protocol.md#update) |
 
 ## Compatibility
 
