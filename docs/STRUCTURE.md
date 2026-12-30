@@ -4,6 +4,8 @@
 |---|---|
 | `src/openfpvassistant/duml.py` | Packs and finds DUML packets |
 | `src/openfpvassistant/transport.py` | Finds and opens devices over USB bulk or serial |
+| `src/openfpvassistant/rndis.py` | USB network interface of the goggles, without a driver |
+| `src/openfpvassistant/tcp.py` | Small TCP client for that interface |
 | `src/openfpvassistant/device.py` | Read requests and their replies |
 | `src/openfpvassistant/activation.py` | Activation messages and server request |
 | `src/openfpvassistant/activator.py` | Runs an activation, or only its first part |
