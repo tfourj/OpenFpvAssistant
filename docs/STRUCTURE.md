@@ -22,6 +22,7 @@
 | `src/openfpvassistant/log.py` | Recent messages, requests and errors for the Logs view and the saved log file |
 | `src/openfpvassistant/cache.py` | Keeps DJI's version lists and configs for the app window |
 | `src/openfpvassistant/known.py` | Built-in versions, merged with DJI's list in the app window |
+| `src/openfpvassistant/about.py` | Version and commit shown in the app |
 | `src/openfpvassistant/server.py` | Local server behind the app window |
 | `src/openfpvassistant/window.py` | Opens the app window |
 | `src/openfpvassistant/web/index.html` | Page shown in the app window |

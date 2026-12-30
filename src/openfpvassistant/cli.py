@@ -8,7 +8,7 @@ import traceback
 import webbrowser
 from dataclasses import asdict
 
-from . import account, activation, assistant, connected, firmware, log, signing, simulator, update, window
+from . import about, account, activation, assistant, connected, firmware, log, signing, simulator, update, window
 from .activator import Activator, BlockReader
 from .device import NO_PACKAGE, DeviceError, listen_connected, read_connected, use_connected
 from .server import EXPECTED, App, make_server
@@ -246,6 +246,7 @@ def run_download(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="openfpvassistant")
+    parser.add_argument("--version", action="version", version=f"OpenFpvAssistant {about.label()}")
     parser.add_argument("--service", help=f"path to Assistant's macOS DJIService, or set {signing.SERVICE_VARIABLE}")
     commands = parser.add_subparsers(dest="command")
 

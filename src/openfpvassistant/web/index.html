@@ -135,6 +135,7 @@
   .actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .version { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .muted { color: var(--muted); }
+  #version { margin: 28px 0 0; font-size: 13px; }
   .pill {
     padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600;
     background: var(--accent); color: var(--on-accent);
@@ -245,6 +246,7 @@
     </div>
     <section id="firmware" class="panel" aria-live="polite"></section>
   </div>
+  <p id="version" class="muted">{{version}}</p>
 </main>
 <div id="tasks" hidden>
   <section id="task-panel" class="panel" aria-label="Running tasks" hidden>

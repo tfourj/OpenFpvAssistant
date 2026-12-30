@@ -15,7 +15,7 @@ from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 
-from . import account, activation, assistant, connected, firmware, known, log, login, signing, simulator, update
+from . import about, account, activation, assistant, connected, firmware, known, log, login, signing, simulator, update
 from .activator import Activator, BlockReader
 from .cache import Cache
 from .device import MODULES, NO_PACKAGE, Device, DeviceError, use_connected
@@ -495,6 +495,7 @@ class App:
 def make_server(app, port=0):
     token = secrets.token_urlsafe(24)
     page = resources.files(__package__).joinpath("web/index.html").read_bytes()
+    page = page.replace(b"{{version}}", about.label().encode())
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
