@@ -127,7 +127,8 @@ Answer from Assistant, `0x35`:
 ### Server
 
 `POST https://active.dji.com/api/v3/eagle/activation`, form field `data`: a `RootData` message in Base64. The
-`Signature` header is an HMAC-SHA1 with a key from Assistant's code. That key is not in this repository.
+`Signature` header is the HMAC-SHA1 of `data=` and the Base64 text, in uppercase hex, with a key from Assistant's code.
+That key is not in this repository.
 
 ```proto
 message RootData {
