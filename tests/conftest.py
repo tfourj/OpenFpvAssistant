@@ -18,6 +18,7 @@ def account_file(tmp_path, monkeypatch):
 def empty_log(monkeypatch):
     log.clear()
     monkeypatch.setattr(log, "_hidden", set())
+    monkeypatch.setattr(log, "_path", None)
 
 
 @pytest.fixture

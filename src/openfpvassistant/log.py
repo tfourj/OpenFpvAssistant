@@ -1,5 +1,6 @@
-"""What the app did lately, for the Logs view. It is kept in memory only and holds no private values."""
+"""What the app did lately, for the Logs view and a file that outlives a crash. It holds no private values."""
 
+import contextlib
 import os
 import threading
 import time
@@ -7,6 +8,8 @@ from collections import deque
 
 KEPT = 2000
 MAX_TEXT = 2000
+# A full file replaces the older one, so both together stay below twice this.
+MAX_FILE = 2_000_000
 # Only these messages show their contents. Others can hold a serial number or user ID.
 OPEN = {(0x00, 0x01): "version", (0x00, 0x4F): "installed release", (0x00, 0x42): "update progress"}
 NAMES = OPEN | {
@@ -19,6 +22,7 @@ _lock = threading.Lock()
 _entries = deque(maxlen=KEPT)
 _hidden = set()
 _count = 0
+_path = None
 
 
 def hide(value):
@@ -28,6 +32,30 @@ def hide(value):
             _hidden.add(value)
 
 
+def save_to(path):
+    """Also write every later entry to this file, after what it already holds."""
+    global _path
+    with _lock:
+        _path = path
+
+
+def saved_to():
+    return _path
+
+
+def _write(entry):
+    line = f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(entry['time']))} {entry['kind']:5} {entry['text']}\n"
+    data = line.encode("utf-8", "backslashreplace")
+    # A full disk or a folder without access must not stop an update.
+    with contextlib.suppress(OSError):
+        os.makedirs(os.path.dirname(_path), mode=0o700, exist_ok=True)
+        if os.path.exists(_path) and os.path.getsize(_path) + len(data) > MAX_FILE:
+            os.replace(_path, f"{_path}.old")
+        # Opened for each entry, so nothing is lost in a crash. Only this computer's user can read it.
+        with open(os.open(_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "ab") as f:
+            f.write(data)
+
+
 def add(kind, text):
     global _count
     text = text.replace(os.path.expanduser("~"), "~")
@@ -35,7 +63,10 @@ def add(kind, text):
         for value in sorted(_hidden, key=len, reverse=True):
             text = text.replace(value, "[hidden]")
         _count += 1
-        _entries.append({"id": _count, "time": time.time(), "kind": kind, "text": text[:MAX_TEXT]})
+        entry = {"id": _count, "time": time.time(), "kind": kind, "text": text[:MAX_TEXT]}
+        _entries.append(entry)
+        if _path:
+            _write(entry)
 
 
 def entries(after=0):
@@ -44,6 +75,7 @@ def entries(after=0):
 
 
 def clear():
+    """Empty the Logs view. The file stays."""
     with _lock:
         _entries.clear()
 

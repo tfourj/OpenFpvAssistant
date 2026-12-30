@@ -1,10 +1,12 @@
 import base64
 import json
+import os
 
 import pytest
 
-from openfpvassistant import account, activation_server, log, login
+from openfpvassistant import account, activation_server, cli, log, login
 from openfpvassistant.activator import Activator
+from openfpvassistant.cli import main
 from openfpvassistant.duml import Address, Packet
 from openfpvassistant.simulator import SimulatedGoggles, SimulatedServer
 
@@ -66,3 +68,51 @@ def test_entries_after_and_limit():
     kept = log.entries()
     assert len(kept) == log.KEPT and kept[-1]["text"] == str(log.KEPT + 4)
     assert log.entries(kept[-2]["id"]) == [kept[-1]]
+
+
+def test_file_keeps_entries_without_private_values(tmp_path):
+    path = tmp_path / "new" / "log.txt"
+    log.save_to(str(path))
+    log.hide(SERIAL)
+    log.add("error", f"refused {SERIAL}")
+    log.clear()
+    log.add("app", "after \ud800")
+    lines = path.read_text().splitlines()
+    assert lines[0].endswith("error refused [hidden]") and len(lines) == 2
+    if os.name == "posix":
+        assert path.stat().st_mode & 0o777 == 0o600
+
+
+def test_file_size_is_limited(tmp_path, monkeypatch):
+    monkeypatch.setattr(log, "MAX_FILE", 1000)
+    path = tmp_path / "log.txt"
+    log.save_to(str(path))
+    for number in range(100):
+        log.add("app", f"entry {number}")
+    assert sorted(os.listdir(tmp_path)) == ["log.txt", "log.txt.old"]
+    old, new = (tmp_path / "log.txt.old").read_text(), path.read_text()
+    assert len(old) <= 1000 and len(new) <= 1000
+    assert "entry 99" in new and (old + new).count("entry") > 20
+
+
+def test_file_that_cannot_be_written_is_ignored(tmp_path):
+    (tmp_path / "taken").write_text("")
+    log.save_to(str(tmp_path / "taken" / "log.txt"))
+    log.add("app", "still shown")
+    assert text() == "still shown"
+
+
+def test_commands_save_the_log_but_demos_do_not(account_file, monkeypatch):
+    path = account_file.parent / "log.txt"
+    monkeypatch.setattr("builtins.input", lambda *args: "")
+    main(["activate", "--demo"])
+    assert not path.exists()
+
+    def crash():
+        raise KeyError(SERIAL)
+
+    monkeypatch.setattr(cli, "read_connected", crash)
+    with pytest.raises(KeyError):
+        main(["info"])
+    saved = path.read_text()
+    assert "started info" in saved and "KeyError" in saved and SERIAL not in saved

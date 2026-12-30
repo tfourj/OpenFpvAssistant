@@ -87,8 +87,15 @@ Signing in sends the email and password once to DJI's account server. Only the u
 here, the app uses the account from DJI Assistant 2. With both, choose one from the account menu in the app window. If
 DJI asks for a captcha, solve it in the app window. It comes from DJI and Google, and only Google's kind is supported.
 
-**Logs** in the app window lists USB messages, requests and errors since the app was started. They are kept in memory
-only and leave out passwords, serial numbers, user IDs and keys, so they can be added to a bug report.
+**Logs** in the app window lists USB messages, requests and errors since the app was started. They leave out
+passwords, serial numbers, user IDs and keys, so they can be added to a bug report. They are also saved in `log.txt`,
+which survives a crash. Older entries are in `log.txt.old`, and each file stays below 2 MB:
+
+| System | Folder |
+|---|---|
+| macOS | `~/Library/Application Support/OpenFpvAssistant` |
+| Windows | `%APPDATA%\OpenFpvAssistant` |
+| Linux | `~/.config/OpenFpvAssistant` |
 
 ## Legal
 

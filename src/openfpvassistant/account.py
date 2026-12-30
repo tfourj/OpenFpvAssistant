@@ -34,6 +34,10 @@ def reply_file():
     return os.path.join(os.path.dirname(account_file()), "activation-reply.json")
 
 
+def log_file():
+    return os.path.join(os.path.dirname(account_file()), "log.txt")
+
+
 def _load():
     try:
         with open(account_file(), encoding="utf-8") as f:

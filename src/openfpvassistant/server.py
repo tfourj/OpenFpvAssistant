@@ -377,7 +377,7 @@ def make_server(app, port=0):
             self._answer({
                 r"/api/device": app.device,
                 r"/api/job": app.job,
-                r"/api/logs/([0-9]{1,15})": lambda after: {"entries": log.entries(int(after))},
+                r"/api/logs/([0-9]{1,15})": lambda after: {"entries": log.entries(int(after)), "file": log.saved_to()},
                 r"/api/account": app.account,
                 r"/api/activation": app.activation,
                 r"/api/update": app.installation,

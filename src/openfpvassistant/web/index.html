@@ -120,6 +120,7 @@
     white-space: pre-wrap; overflow-wrap: anywhere;
   }
   #entries time, #entries .kind { color: var(--muted); }
+  #log-file { margin: 14px 0 0; font-size: 13px; overflow-wrap: anywhere; user-select: text; }
   #entries .bad { color: var(--bad); }
   @media (max-width: 560px) {
     .bar, main { padding-left: 16px; padding-right: 16px; }
@@ -149,6 +150,7 @@
       <button id="clear-logs">Clear</button>
     </div>
     <div id="entries" tabindex="0" role="log" aria-label="Logs"></div>
+    <p id="log-file" class="muted" hidden></p>
   </section>
   <section id="job" class="panel" hidden aria-live="polite"></section>
   <div id="home">
@@ -732,7 +734,9 @@ async function loadLogs() {
   // Keep the place of someone reading older entries.
   const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
   try {
-    const { entries } = await api(`logs/${lastEntry}`);
+    const { entries, file } = await api(`logs/${lastEntry}`);
+    $("log-file").hidden = !file;
+    $("log-file").textContent = `Saved in ${file}`;
     // A second request may have added some of these in the meantime.
     const fresh = entries.filter(entry => entry.id > lastEntry);
     if (fresh.length) lastEntry = fresh.at(-1).id;

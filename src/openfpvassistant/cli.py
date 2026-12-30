@@ -4,10 +4,11 @@ import json
 import os
 import sys
 import tempfile
+import traceback
 import webbrowser
 from dataclasses import asdict
 
-from . import account, activation, connected, firmware, signing, simulator, update, window
+from . import account, activation, connected, firmware, log, signing, simulator, update, window
 from .activator import Activator, BlockReader
 from .device import NO_PACKAGE, DeviceError, listen_connected, read_connected, use_connected
 from .server import EXPECTED, App, make_server
@@ -280,9 +281,17 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command is None:
         args = parser.parse_args([*argv, "app"])
+    if not getattr(args, "demo", False):
+        log.save_to(account.log_file())
+    log.add("app", f"started {args.command}")
     try:
         args.action(args)
     except EXPECTED as e:
+        log.add("error", str(e))
         print(f"error: {e}", file=sys.stderr)
         return 1
+    except Exception as e:
+        # Without the message, which could hold something private.
+        log.add("error", type(e).__name__ + "\n" + "".join(traceback.format_tb(e.__traceback__)))
+        raise
     return 0

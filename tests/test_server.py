@@ -53,10 +53,10 @@ def test_logs(client, monkeypatch):
     shown = "\n".join(entry["text"] for entry in entries)
     assert "GET /api/device" in shown and "POST /api/account/sign-in" in shown and "KeyError" in shown
     assert not any(value in shown for value in ("hunter2", "a@example.com", "/api/job", "/api/logs", "DEMO0000"))
-    assert json.loads(client(f"/api/logs/{entries[-1]['id']}")[1]) == {"entries": []}
+    assert json.loads(client(f"/api/logs/{entries[-1]['id']}")[1]) == {"entries": [], "file": None}
     assert client("/api/logs/0", **{"X-Token": "wrong"})[0] == 403
     assert client("/api/logs/clear", "POST")[0] == 200
-    assert json.loads(client("/api/logs/0")[1]) == {"entries": []}
+    assert json.loads(client("/api/logs/0")[1]) == {"entries": [], "file": None}
 
 
 def test_download_needs_post(client):
