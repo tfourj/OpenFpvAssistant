@@ -605,16 +605,3 @@ def test_air_unit_that_restarts_without_reports(air_unit, monkeypatch, version, 
         with pytest.raises(UpdateError, match="stopped reporting"):
             installer.install(package)
     assert unit.restarts == 1
-
-
-def test_air_unit_serial_number_from_another_module(air_unit):
-    unit, _ = air_unit
-    answer = unit._answer
-
-    def answer_elsewhere(packet):
-        if packet.command != 0x32:
-            return answer(packet)
-        return unit._answer_activation(packet.payload) if packet.receiver == simulator.ANY else simulator.REFUSED
-
-    unit._answer = answer_elsewhere
-    assert Device(unit).info().serial == "DEMO0000000000"

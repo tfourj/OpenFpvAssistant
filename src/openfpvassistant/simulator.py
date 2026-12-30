@@ -16,6 +16,7 @@ from .transport import TransportError
 ANY = Address(0x1F)
 SYSTEM = Address(0x1C, 5)
 AIR_UNIT = Address(8, 2)
+AIR_UNIT_ACTIVATION = Address(8, 4)
 ACTIVATION = Address(0x1C, 4)
 PACKAGE = Address(0x0F, 2)
 PC = Address(0x0A, 1)
@@ -52,7 +53,7 @@ class SimulatedGoggles:
         self.board = board
         self.is_air_unit = board.startswith(b"za530")
         self._updater = AIR_UNIT if self.is_air_unit else SYSTEM
-        self._activation = AIR_UNIT if self.is_air_unit else ACTIVATION
+        self._activation = AIR_UNIT_ACTIVATION if self.is_air_unit else ACTIVATION
         self.received = []
         self._decoder = Decoder()
         self._replies = []
@@ -118,7 +119,7 @@ class SimulatedGoggles:
 
     def _push(self, payload, receiver=PC):
         self._pushes += 1
-        self._replies.append(Packet(ACTIVATION, receiver, self._pushes, self.push_flags, 0, 0x32, payload).pack())
+        self._replies.append(Packet(self._activation, receiver, self._pushes, self.push_flags, 0, 0x32, payload).pack())
 
     def _answer(self, packet):
         command = (packet.command_set, packet.command)
