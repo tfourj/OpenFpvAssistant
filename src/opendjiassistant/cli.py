@@ -1,0 +1,102 @@
+import argparse
+import json
+import os
+import sys
+import webbrowser
+from dataclasses import asdict
+
+from . import firmware, signing
+from .device import read_connected
+from .server import EXPECTED, App, make_server
+
+
+def run_app(args):
+    server, url = make_server(App(args.folder, args.service, args.demo), args.port)
+    print(f"Open {url}\nPress Ctrl+C to stop.", flush=True)
+    if not args.no_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+def run_info(args):
+    info = read_connected()
+    if info is None:
+        raise firmware.FirmwareError("no DJI device is connected")
+    if args.json:
+        print(json.dumps(asdict(info), indent=2))
+        return
+    activated = {True: "yes", False: "no", None: "unknown"}[info.activated]
+    print(f"Product: {info.product}\nBoard: {info.board}\nFirmware: {info.firmware}")
+    print(f"Loader: {info.loader}\nActivated: {activated}")
+
+
+def run_list(args):
+    for release in firmware.fetch_releases(args.product, signing.read_signing_value(args.service)):
+        print(f"{release.version}  {release.date}")
+
+
+def run_compare(args):
+    value = signing.read_signing_value(args.service)
+    old = firmware.fetch_config(args.product, args.old, value)[1]
+    new = firmware.fetch_config(args.product, args.new, value)[1]
+    for name, state in firmware.compare(old, new):
+        print(f"{name}  {state}")
+
+
+def run_download(args):
+    folder = os.path.join(os.path.expanduser(args.folder), f"{args.product}-{args.version}")
+    shown = -1
+
+    def progress(done, total):
+        nonlocal shown
+        percent = done * 100 // total
+        if percent // 10 != shown:
+            shown = percent // 10
+            print(f"{percent}%", flush=True)
+
+    firmware.download(args.product, args.version, signing.read_signing_value(args.service), folder, progress)
+    print(f"Saved in {folder}, size and MD5 match the config")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="opendjiassistant")
+    parser.add_argument("--service", help=f"path to Assistant's macOS DJIService, or set {signing.SERVICE_VARIABLE}")
+    commands = parser.add_subparsers(dest="command")
+
+    def add(name, action, text):
+        command = commands.add_parser(name, help=text)
+        command.set_defaults(action=action)
+        return command
+
+    app = add("app", run_app, "open the app window (default)")
+    info = add("info", run_info, "show the connected device")
+    info.add_argument("--json", action="store_true", help="also includes the serial number")
+    versions = add("list", run_list, "list firmware versions")
+    changes = add("compare", run_compare, "show which modules differ between two versions")
+    changes.add_argument("old", type=firmware.check_version)
+    changes.add_argument("new", type=firmware.check_version)
+    fetch = add("download", run_download, "download and check a version")
+    fetch.add_argument("version", type=firmware.check_version)
+    for command in (versions, changes, fetch):
+        command.add_argument("--product", default="zv902", type=firmware.check_product)
+    for command in (app, fetch):
+        command.add_argument("--folder", default="~/Downloads", help="where downloads go")
+    app.add_argument("--port", type=int, default=0)
+    app.add_argument("--no-browser", action="store_true")
+    app.add_argument("--demo", action="store_true", help="show pretend goggles instead of a real device")
+
+    argv = list(sys.argv[1:] if argv is None else argv)
+    args = parser.parse_args(argv)
+    if args.command is None:
+        args = parser.parse_args([*argv, "app"])
+    try:
+        args.action(args)
+    except EXPECTED as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    return 0
