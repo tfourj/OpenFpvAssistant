@@ -89,8 +89,9 @@ requests. Installing stays out until both are known, since a wrong step could le
 
 ## Activation
 
-From the code only, except the status reads. Nothing here has been sent. This is protocol 3, which Assistant uses for
-the Goggles 3 and N3. All messages are command `0x32`, and the first payload byte is the action.
+From the code only, except the status reads. Nothing here has been sent to a device or to DJI. `activate --demo` runs
+steps 1 to 5 on pretend goggles, which follow these notes and so cannot prove them right. This is protocol 3, which
+Assistant uses for the Goggles 3 and N3. All messages are command `0x32`, and the first payload byte is the action.
 
 1. The goggles push an activation request (`0x33`).
 2. Assistant answers with the account's user ID (`0x35`). Without a login it stays silent.

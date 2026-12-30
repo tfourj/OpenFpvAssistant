@@ -3,7 +3,7 @@ import socket
 
 import pytest
 
-from opendjiassistant import device, transport
+from opendjiassistant import cli, device, transport
 from opendjiassistant.activation import ActivationError
 from opendjiassistant.activator import Activator
 from opendjiassistant.device import DeviceError
@@ -135,3 +135,10 @@ def test_checks_the_status_afterwards():
     pretend._accept_block = lambda payload: b"\0"
     with pytest.raises(DeviceError, match="still report not activated"):
         activator(pretend).activate("12345")
+
+
+def test_command(capsys):
+    assert cli.main(["activate"]) == 1
+    assert "not supported yet" in capsys.readouterr().err
+    assert cli.main(["activate", "--demo"]) == 0
+    assert "pretend zv300 is activated" in capsys.readouterr().out

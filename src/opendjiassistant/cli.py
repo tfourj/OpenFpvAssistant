@@ -6,8 +6,10 @@ import webbrowser
 from dataclasses import asdict
 
 from . import firmware, signing
-from .device import read_connected
+from .activator import Activator
+from .device import DeviceError, read_connected
 from .server import EXPECTED, App, make_server
+from .simulator import SimulatedGoggles, SimulatedServer
 
 
 def run_app(args):
@@ -33,6 +35,14 @@ def run_info(args):
     activated = {True: "yes", False: "no", None: "unknown"}[info.activated]
     print(f"Product: {info.product}\nBoard: {info.board}\nFirmware: {info.firmware or 'unknown'}")
     print(f"Loader: {info.loader or 'unknown'}\nActivated: {activated}")
+
+
+def run_activate(args):
+    if not args.demo:
+        raise DeviceError("activating real goggles is not supported yet, use --demo to try it on pretend ones")
+    goggles = SimulatedGoggles(activated=False, board=b"zv300 gl Ver.A")
+    info = Activator(goggles, SimulatedServer()).activate("demo-user", print)
+    print(f"The pretend {info.product} is activated, nothing was sent to a device or to DJI")
 
 
 def run_list(args):
@@ -76,6 +86,8 @@ def main(argv=None):
     app = add("app", run_app, "open the app window (default)")
     info = add("info", run_info, "show the connected device")
     info.add_argument("--json", action="store_true", help="also includes the serial number")
+    activate = add("activate", run_activate, "try an activation on pretend goggles")
+    activate.add_argument("--demo", action="store_true", help="use pretend goggles and a pretend server")
     versions = add("list", run_list, "list firmware versions")
     changes = add("compare", run_compare, "show which modules differ between two versions")
     changes.add_argument("old", type=firmware.check_version)
