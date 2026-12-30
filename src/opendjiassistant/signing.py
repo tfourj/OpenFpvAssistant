@@ -1,6 +1,6 @@
-"""Reads the value DJI's server expects in signatures from an installed DJI Assistant 2.
+"""Reads the values DJI's servers expect in signatures from an installed DJI Assistant 2.
 
-The value is never printed, saved or kept in this repo.
+The values are never printed, saved or kept in this repo.
 """
 
 import os
@@ -13,6 +13,9 @@ DEFAULT_SERVICE = (
 )
 HOST = "https://mydjiflight.dji.com"
 CONSTRUCTOR = b"__ZN12DJIServerApiC2Ev"
+ACTIVATION_LIBRARY = "libDJIGlsService.dylib"
+ACTIVATION = b"__ZN13DJIServerApi520ApiV3EagleActivationERK7QStringNSt3__18functionIFvbRK11QJsonObjectEEE"
+SECRET = re.compile(rb"[0-9A-Za-z]{32}")
 KEY_LENGTH = 17
 
 
@@ -23,7 +26,7 @@ class SigningError(Exception):
 def find_symbol(data, wanted):
     """Return (file offset, next symbol's file offset) for a symbol in a thin 64-bit Mach-O."""
     if data[:4] != b"\xcf\xfa\xed\xfe":
-        raise SigningError("DJIService is not a thin 64-bit Mach-O file")
+        raise SigningError("not a thin 64-bit Mach-O file, only Assistant for macOS is supported")
     text = symtab = None
     offset = 32
     for _ in range(struct.unpack_from("<I", data, 16)[0]):
@@ -34,7 +37,7 @@ def find_symbol(data, wanted):
             symtab = struct.unpack_from("<IIII", data, offset + 8)
         offset += size
     if not text or not symtab:
-        raise SigningError("DJIService has no symbol table")
+        raise SigningError("Assistant's file has no symbol table")
 
     base, text_size, file_offset = text
     symbols_at, count, strings_at, _ = symtab
@@ -49,7 +52,7 @@ def find_symbol(data, wanted):
         if data[name:name + len(wanted) + 1] == wanted + b"\0":
             start = value
     if start is None:
-        raise SigningError("DJIServerApi constructor not found, this Assistant version is not supported")
+        raise SigningError("function not found, this Assistant version is not supported")
     end = min((a for a in addresses if a > start), default=start + 0x1000)
     return start - base + file_offset, end - base + file_offset
 
@@ -97,14 +100,33 @@ def decode_string(values, key):
     return bytes(out).split(b"\0")[0]
 
 
-def read_signing_value(path=None):
-    path = path or os.environ.get(SERVICE_VARIABLE) or DEFAULT_SERVICE
+def service_path(path=None):
+    return path or os.environ.get(SERVICE_VARIABLE) or DEFAULT_SERVICE
+
+
+def read_strings(path, symbol):
+    """Decode the obfuscated strings one of Assistant's functions uses."""
     try:
         with open(path, "rb") as f:
             data = f.read()
     except OSError as e:
         raise SigningError(f"cannot read DJI Assistant 2: {e}")
-    strings = decode_strings(data, *find_symbol(data, CONSTRUCTOR))
+    return decode_strings(data, *find_symbol(data, symbol))
+
+
+def read_activation_key(path=None):
+    """Read the key for activation requests from the library that comes with DJIService."""
+    folder = os.path.dirname(service_path(path))
+    inside = os.path.join(folder, "DJIServices", ACTIVATION_LIBRARY)
+    library = inside if os.path.exists(inside) else os.path.join(folder, ACTIVATION_LIBRARY)
+    strings = read_strings(library, ACTIVATION)
+    if len(strings) != 1 or not SECRET.fullmatch(strings[0]):
+        raise SigningError("could not read the activation key, this Assistant version is not supported")
+    return strings[0]
+
+
+def read_signing_value(path=None):
+    strings = read_strings(service_path(path), CONSTRUCTOR)
     # The constructor builds the signing value first, then the host.
     if len(strings) != 2 or strings[1] != HOST.encode() or not strings[0].isascii():
         raise SigningError("could not read the signing value, this Assistant version is not supported")

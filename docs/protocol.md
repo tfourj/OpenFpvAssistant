@@ -185,6 +185,10 @@ token with `/apis/apprest/v1/token`.
 
 Activation itself only sends the user ID, not the token.
 
+On macOS the settings are in `~/Library/Preferences/com.dji-dji-assistant-2-consumer.Accounts.plist`. `user_id` is hex,
+encrypted with AES-256 in ECB mode and a key from Assistant's code. The last block starts with the number of bytes to
+drop from the end, itself included. This was checked on one Mac.
+
 ### Checked on a Goggles N3
 
 A new N3 with module version 10.00.34.34, older than any version DJI lists, reports protocol 3 and not activated. Its

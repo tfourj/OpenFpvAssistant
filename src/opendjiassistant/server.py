@@ -10,12 +10,14 @@ from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 
-from . import firmware, signing
+from . import account, firmware, signing
 from .device import Device, DeviceError, read_connected
 from .simulator import SimulatedGoggles
 from .transport import TransportError
 
-EXPECTED = (firmware.FirmwareError, signing.SigningError, DeviceError, TransportError, OSError)
+EXPECTED = (
+    firmware.FirmwareError, signing.SigningError, account.AccountError, DeviceError, TransportError, OSError,
+)
 
 
 class App:

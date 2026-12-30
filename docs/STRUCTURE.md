@@ -7,7 +7,9 @@
 | `src/opendjiassistant/device.py` | Read requests and their replies |
 | `src/opendjiassistant/activation.py` | Activation messages and server request |
 | `src/opendjiassistant/activator.py` | Runs an activation, simulated goggles only |
-| `src/opendjiassistant/signing.py` | Reads the signing value from an installed DJI Assistant 2 |
+| `src/opendjiassistant/account.py` | Reads the DJI user ID from Assistant's settings |
+| `src/opendjiassistant/aes.py` | AES decryption for those settings |
+| `src/opendjiassistant/signing.py` | Reads the signing values from an installed DJI Assistant 2 |
 | `src/opendjiassistant/firmware.py` | Version list, signed config and checked downloads |
 | `src/opendjiassistant/server.py` | Local server behind the app window |
 | `src/opendjiassistant/web/index.html` | App window |
