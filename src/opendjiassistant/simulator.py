@@ -8,13 +8,13 @@ import struct
 from urllib.parse import parse_qs
 
 from . import activation
-from .duml import IS_REPLY, NEEDS_REPLY, Address, Decoder, Packet
+from .duml import IS_REPLY, Address, Decoder, Packet
 
 ANY = Address(0x1F)
 SYSTEM = Address(0x1C, 5)
 ACTIVATION = Address(0x1C, 4)
 PC = Address(0x0A, 1)
-# Real goggles send their request to this address, want no reply and leave the nonce empty.
+# Real goggles send their request to this address and leave the nonce empty.
 PC_BROADCAST = Address(0x0A, 0)
 NONCE = b"\0" * 16
 BLOCK_MODULES = (4, 5)
@@ -27,11 +27,14 @@ BLOCK_KEY = b"demo block key"
 
 def _seal(block):
     """Turn a block from the goggles into the one the pretend server answers with."""
-    body = b"\x37" + block[1:-32]
-    return body + hmac.new(BLOCK_KEY, body, hashlib.sha256).digest()
+    body = b"\x37" + block[1:-16]
+    return body + hmac.new(BLOCK_KEY, body, hashlib.sha256).digest()[:16]
 
 
 class SimulatedGoggles:
+    # Real goggles want no replies to what they push.
+    push_flags = 0
+
     def __init__(self, activated=True, serial=b"DEMO0000000000", board=b"zv902 gl Ver.A"):
         self.activated = activated
         self.serial = serial
@@ -44,7 +47,7 @@ class SimulatedGoggles:
         self._written = set()
         if not activated:
             request = b"\x33\x33\0\0\0" + NONCE + b"\1" + bytes([len(serial)]) + serial.ljust(32, b"\0")
-            self._push(request, PC_BROADCAST, 0)
+            self._push(request, PC_BROADCAST)
 
     def write(self, data):
         for packet in self._decoder.feed(data):
@@ -62,9 +65,9 @@ class SimulatedGoggles:
             for push in pushes:
                 self._push(push)
 
-    def _push(self, payload, receiver=PC, flags=NEEDS_REPLY | 2):
+    def _push(self, payload, receiver=PC):
         self._pushes += 1
-        self._replies.append(Packet(ACTIVATION, receiver, self._pushes, flags, 0, 0x32, payload).pack())
+        self._replies.append(Packet(ACTIVATION, receiver, self._pushes, self.push_flags, 0, 0x32, payload).pack())
 
     def _answer(self, packet):
         command = (packet.command_set, packet.command)
@@ -92,7 +95,8 @@ class SimulatedGoggles:
             return REFUSED
         for module in BLOCK_MODULES:
             start = b"\x36\x36\0\0\0" + bytes([len(self.serial)]) + serial + bytes([module])
-            self._blocks[module] = (start + payload[38:58] + payload[86:135]).ljust(activation.BLOCK_SIZE, b"\0")
+            block = (start + payload[54:58]).ljust(105, b"\0") + payload[86:119]
+            self._blocks[module] = block.ljust(activation.BLOCK_SIZE, b"\0")
         return b"\0"
 
     def _accept_block(self, payload):

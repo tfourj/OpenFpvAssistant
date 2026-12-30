@@ -44,8 +44,9 @@ def test_activates():
     assert steps[-1] == "Writing block 2 of 2"
 
 
-def test_answers_pushes_that_want_a_reply():
+def test_answers_pushes_that_want_a_reply(monkeypatch):
     pretend = goggles()
+    monkeypatch.setattr(pretend, "push_flags", 0x42)
     activator(pretend).activate("12345")
     replies = [p for p in pretend.received if p.is_reply]
     assert [(p.sequence, p.payload) for p in replies] == [(2, b"\0"), (3, b"\0")]
