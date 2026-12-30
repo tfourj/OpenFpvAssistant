@@ -13,7 +13,7 @@ PC = Address(0x0A, 1)
 ANY = Address(0x1F)
 # What Assistant uses when a device does not report its release.
 NO_PACKAGE = "00.00.0000"
-PACKAGE_TRIES = 20
+PACKAGE_TRIES = 3
 
 
 @dataclass(frozen=True)
@@ -168,7 +168,7 @@ class Device:
         return DeviceInfo(board, product, loader, firmware, activated, serial)
 
     def package(self, product, progress=lambda text: None):
-        """Read the installed release of a known product, as patiently as Assistant does."""
+        """Read the installed release of a known product."""
         def trying(number):
             progress(f"Asking for the installed firmware, try {number} of {PACKAGE_TRIES}")
 

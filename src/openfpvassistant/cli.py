@@ -83,7 +83,7 @@ def run_sign_out(args):
 
 
 def run_real_activation(args):
-    print("Reading the goggles, this can take 10 seconds")
+    print("Reading the goggles")
     found = connected.find(args.service)
     release = found.package
     if release == NO_PACKAGE:

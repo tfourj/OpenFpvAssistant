@@ -354,8 +354,7 @@ async function showReading(name, check, current) {
     try {
       const { step } = await api("activation/reading");
       if (!reading || !current()) return;
-      const hint = step?.includes(" try ") ? line("Not all goggles answer this. It takes up to 10 seconds.") : "";
-      showActivation(`Activate ${name}`, true, line(step ?? "Reading the goggles…"), hint);
+      showActivation(`Activate ${name}`, true, line(step ?? "Reading the goggles…"));
     } catch { /* The check itself reports what went wrong. */ }
     await new Promise(resolve => setTimeout(resolve, 250));
   }
