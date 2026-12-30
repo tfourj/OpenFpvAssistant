@@ -89,15 +89,15 @@ The updater is module `0x1C`:5.
    files, tar, copy. FTP is bit 1.
 2. The signed config and all modules are packed into one tar, unless the device takes several files. `0x0C` then asks
    for the device's status.
-3. `0x08` prepares the transfer. With FTP, the reply starts with the IP address to connect to, lowest part first, and
-   the path to upload to as text.
+3. `0x08` prepares the transfer. With FTP, the reply says where to upload to: the IP address at 1 (4 bytes, lowest
+   part first), 2 bytes that are probably the port, and the file name at 7 (64 bytes).
 4. The file goes over FTP, or as numbered blocks with `0x09`.
 5. `0x0A` sends the tar's MD5 and starts the check on the device.
-6. The device reports its progress. Assistant stops the reports with `0x41`, then `0x0B` restarts the device.
+6. The device reports its progress with `0x42`. Assistant stops the reports with `0x41`, then `0x0B` restarts the device.
 
 | Command | Size | Payload |
 |---|---|---|
-| `0x07` | 9 | Action 0, upgrade mode, then zeros. The goggles use mode 0 when it is left out |
+| `0x07` | 9 | Action 0, upgrade mode, then zeros. Assistant sends mode 4, or 5 to force an update |
 | `0x08` | 13 | 0, size of the tar at 1 (4 bytes), zeros, transfer flags at 11: `0x0001` packets, `0x0002` FTP, `0x0400` tar |
 | `0x0A` | 17 | 0, then the MD5 of the tar |
 | `0x0B` | 14 | `01 01`, 1000 at 2 (4 bytes), then zeros |
@@ -114,8 +114,27 @@ outside update mode. On the N3 it greets with `220 Hello!`. Logging in and uploa
 Entering clears the leftovers of earlier updates. There is no command to leave: the state is only kept in memory, so a
 restart ends it. The Goggles 3 settings have no timeout for it, and a new `0x07` is accepted meanwhile.
 
-The device checks DJI's signatures itself. Not known yet: how the progress reports are laid out and which upgrade
-mode Assistant sends. Installing stays out until they are known, since a wrong step could leave the goggles unusable.
+A progress report has 3 bytes and then 8 for every module:
+
+| At | Size | Contents |
+|---|---|---|
+| 0 | 1 | Stage: 3 updating, 4 finished, 6 restarting |
+| 1 | 1 | Percent, or the reason once finished |
+| 2 | 1 | Number of modules in the lowest 5 bits |
+| 3 | 1 | Module, packed like an address |
+| 9 | 1 | State of the module. Assistant treats 3 and everything from `0x33` as an error |
+| 10 | 1 | Percent of the module |
+
+Reasons 1 and 25 mean success. A Goggles 3 only sends 1, or 2 for any failure. Assistant also knows 3 for damaged
+firmware, 4 for the same version, 5 for cancelled, 6 for a timeout, 8 for the wrong device and 9 for a version that is
+too old.
+
+The FTP server needs a user and a password, which it compares with `/etc/ftp.conf`. A Goggles 3 with 01.00.1600 does not
+have that file, so its server refuses every login. Assistant has a login for some products, but the traced version does
+not know the N3. Whether the N3 accepts one was not tried.
+
+The device checks DJI's signatures itself. `update --demo` runs all steps except `0x0C`, whose layout is not known. Real
+goggles are refused until the login is known, since a wrong step could leave them unusable.
 
 ## Activation
 
