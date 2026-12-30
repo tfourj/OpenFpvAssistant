@@ -82,7 +82,8 @@ serial number's length is at 19 and the serial number at 20.
 
 ## Update
 
-From the code only. None of these have been sent.
+From the code of Assistant and of the updater on a Goggles 3 with 01.00.1600. Only `0x07` was tried, on a Goggles N3.
+The updater is module `0x1C`:5.
 
 1. `0x07` enters update mode. Two bytes of flags in the reply say which transfers work: FTP, packets, serial, several
    files, tar, copy. FTP is bit 1.
@@ -96,14 +97,20 @@ From the code only. None of these have been sent.
 
 | Command | Size | Payload |
 |---|---|---|
-| `0x07` | 9 | 0, a byte from the device's settings, then zeros |
+| `0x07` | 9 | Action 0, upgrade mode, then zeros. The goggles use mode 0 when it is left out |
 | `0x08` | 13 | 0, size of the tar at 1 (4 bytes), zeros, transfer flags at 11: `0x0001` packets, `0x0002` FTP, `0x0400` tar |
 | `0x0A` | 17 | 0, then the MD5 of the tar |
 | `0x0B` | 14 | `01 01`, 1000 at 2 (4 bytes), then zeros |
 
-The device checks DJI's signatures itself. Not known yet: which transfer the Goggles 3 and N3 pick, the second byte of
-`0x07`, how the progress reports are laid out, and how to leave update mode without installing. Installing stays out
-until they are known, since a wrong step could leave the goggles unusable.
+A Goggles N3 answered `0x07` with `00 02 00` after 1.5 seconds, so it only takes FTP. No new network link showed up on
+the Mac within 12 seconds. The Goggles 3 settings name `192.168.60.2` and `/blackbox/upgrade` for FTP.
+
+Entering clears the leftovers of earlier updates. There is no command to leave: the state is only kept in memory, so a
+restart ends it. The Goggles 3 settings have no timeout for it, and a new `0x07` is accepted meanwhile.
+
+The device checks DJI's signatures itself. Not known yet: how to reach the FTP server over USB, how the progress reports
+are laid out, and which upgrade mode Assistant sends. Installing stays out until they are known, since a wrong step
+could leave the goggles unusable.
 
 ## Activation
 
