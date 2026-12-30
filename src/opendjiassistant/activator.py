@@ -102,7 +102,8 @@ class Activator(BlockReader):
     def activate(self, user_id, progress=lambda text: None, serial=None, package=None, keep=lambda reply: None):
         """Activate the goggles. With a serial number, any other goggles are refused.
 
-        package is the installed release and is read when missing. keep gets the server's reply before anything is written.
+        package is the installed release and is read when missing. keep gets the server's
+        reply before anything is written.
         """
         activation.check_user_id(user_id)
         info = self.check()
