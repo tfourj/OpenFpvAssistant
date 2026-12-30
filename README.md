@@ -53,7 +53,7 @@ the system warns on the first start.
 | System | File | How to install |
 |---|---|---|
 | macOS, Apple Silicon | `macos-arm64.dmg` | Open it and drag the app to **Applications**. Start it, then allow it under **System Settings > Privacy & Security** |
-| Windows | `windows-x64-setup.exe` | Start it. It installs the app and opens it. If Windows warns, choose **More info > Run anyway**. Without DJI Assistant 2, choose a [USB driver](docs/usage.md#usb-driver-on-windows) once |
+| Windows | `windows-x64-setup.exe` | Start it and choose **Install**. If Windows warns, choose **More info > Run anyway**. Without DJI Assistant 2, choose a [USB driver](docs/usage.md#usb-driver-on-windows) once |
 | Windows, portable | `windows-x64-portable.zip` | Extract it and start `OpenFpvAssistant.exe`. Settings are saved in `%APPDATA%`, as with the installer |
 | Linux | `linux-x64.tar.gz` | Extract it and start `OpenFpvAssistant` in the folder. Allow [USB access](docs/usage.md#usb-access-on-linux) once |
 

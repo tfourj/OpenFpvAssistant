@@ -87,6 +87,15 @@ jobs:
         if: runner.os == 'Windows'
         run: packaging/check_setup.sh OpenFpvAssistant-windows-x64-setup.exe
 
+      - name: Keep pictures of the installer
+        if: always() && runner.os == 'Windows' && github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: setup-pictures
+          path: setup-*.png
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Pack for Linux
         if: runner.os == 'Linux'
         run: tar -czf '${{ matrix.file }}' -C dist OpenFpvAssistant

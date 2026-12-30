@@ -8,14 +8,17 @@ export MSYS_NO_PATHCONV=1
 setup=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 folder="$(cygpath "$LOCALAPPDATA")/Programs/OpenFpvAssistant"
 shortcut="$(cygpath "$APPDATA")/Microsoft/Windows/Start Menu/Programs/OpenFpvAssistant.lnk"
+desktop="$(cygpath "$(powershell -NoProfile -Command "[Environment]::GetFolderPath('Desktop')")")/OpenFpvAssistant.lnk"
 app=OpenFpvAssistant.exe
 silent=(/VERYSILENT /SUPPRESSMSGBOXES /NORESTART)
 is_running() { tasklist /FI "IMAGENAME eq $app" | grep -q "$app"; }
 wait_for() { for _ in $(seq 30); do if "$@"; then return; fi; sleep 1; done; echo "waited too long: $*" >&2; return 1; }
 
-echo "Installs without a click and starts the app"
-timeout 90 "$setup"
-test -s "$folder/$app" && test -e "$shortcut"
+echo "Waits to be started, then installs with a desktop shortcut and starts the app"
+"$setup" &
+python "$(dirname "$0")/click_setup.py" install
+timeout 60 tail --pid=$! -f /dev/null
+test -s "$folder/$app" && test -e "$shortcut" && test -e "$desktop"
 wait_for is_running
 sleep 3
 
@@ -30,6 +33,15 @@ touch "$folder/_internal/old-file"
 timeout 90 "$setup" "${silent[@]}"
 test ! -e "$folder/_internal/old-file" && test -d "$folder/_internal"
 if is_running; then echo "a silent update started the app" >&2; exit 1; fi
+
+echo "Does not bring back a deleted desktop shortcut and leaves the app closed if asked to"
+rm "$desktop"
+"$setup" &
+python "$(dirname "$0")/click_setup.py" update
+timeout 60 tail --pid=$! -f /dev/null
+sleep 3
+test ! -e "$desktop"
+if is_running; then echo "the app was started" >&2; exit 1; fi
 
 echo "Uninstalls and keeps the settings"
 saved="$(cygpath "$APPDATA")/OpenFpvAssistant"

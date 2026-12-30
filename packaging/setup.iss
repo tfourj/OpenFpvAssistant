@@ -1,4 +1,4 @@
-; Installs the app for the current user without asking anything, or updates it. Built by make_setup.sh.
+; Installs the app for the current user, or updates it. Built by make_setup.sh.
 #define Name "OpenFpvAssistant"
 
 [Setup]
@@ -13,11 +13,10 @@ DefaultDirName={autopf}\{#Name}
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-DisableWelcomePage=yes
+DisableWelcomePage=no
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
-DisableFinishedPage=yes
 ; The app may be updating goggles, so it is never closed from here. packaging/app.py creates this mutex.
 AppMutex={#Name}
 CloseApplications=no
@@ -39,16 +38,68 @@ Source: "{#Dist}\{#Name}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversi
 [Icons]
 Name: "{autoprograms}\{#Name}"; Filename: "{app}\{#Name}.exe"
 
-[Run]
-Filename: "{app}\{#Name}.exe"; Flags: nowait skipifsilent
+[UninstallDelete]
+Type: files; Name: "{autodesktop}\{#Name}.lnk"
+
+[Messages]
+WelcomeLabel2=This will install or update [name/ver] on your computer.%n%nYour settings and downloads are kept.
+FinishedLabel=[name] is installed.
+ClickFinish=
 
 [Code]
-const
-  BM_CLICK = $00F5;
+var
+  IsUpdate: Boolean;
+  DesktopBox, RunBox: TNewCheckBox;
 
-// Setup stops at this page even if it is disabled, when there is no other page to see.
-procedure CurPageChanged(PageID: Integer);
+function ShortcutPath: String;
 begin
-  if (PageID = wpReady) and not WizardSilent then
-    PostMessage(WizardForm.NextButton.Handle, BM_CLICK, 0, 0);
+  Result := ExpandConstant('{autodesktop}\{#Name}.lnk');
+end;
+
+function AddBox(Text: String; Top: Integer): TNewCheckBox;
+begin
+  Result := TNewCheckBox.Create(WizardForm);
+  Result.Parent := WizardForm.FinishedPage;
+  Result.Left := WizardForm.FinishedLabel.Left;
+  Result.Top := Top;
+  Result.Width := WizardForm.FinishedLabel.Width;
+  Result.Height := ScaleY(22);
+  Result.Caption := Text;
+  Result.Checked := True;
+end;
+
+procedure CurStepChanged(Step: TSetupStep);
+begin
+  if Step = ssInstall then
+    IsUpdate := FileExists(ExpandConstant('{app}\{#Name}.exe'));
+end;
+
+procedure CurPageChanged(PageID: Integer);
+var
+  Top: Integer;
+begin
+  if PageID = wpWelcome then
+    WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
+  if (PageID = wpFinished) and (DesktopBox = nil) then begin
+    Top := WizardForm.FinishedLabel.Top + WizardForm.FinishedLabel.Height;
+    DesktopBox := AddBox('Create a desktop shortcut', Top);
+    RunBox := AddBox('Start {#Name}', Top + ScaleY(26));
+    // An update does not bring back a shortcut that was deleted.
+    DesktopBox.Checked := not IsUpdate or FileExists(ShortcutPath);
+  end;
+end;
+
+function NextButtonClick(PageID: Integer): Boolean;
+var
+  App: String;
+  Code: Integer;
+begin
+  Result := True;
+  if (PageID <> wpFinished) or WizardSilent then
+    Exit;
+  App := ExpandConstant('{app}\{#Name}.exe');
+  if DesktopBox.Checked then
+    CreateShellLink(ShortcutPath, '', App, '', ExtractFileDir(App), '', 0, SW_SHOWNORMAL);
+  if RunBox.Checked then
+    Exec(App, '', ExtractFileDir(App), SW_SHOWNORMAL, ewNoWait, Code);
 end;
