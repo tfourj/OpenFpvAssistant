@@ -222,7 +222,27 @@ settings. Later starts renew the token with `/apis/apprest/v1/token`.
 | 524, 526 | Wrong captcha |
 | 604, 605 | Captcha needed |
 
-DJI's server decides when a captcha is needed. This app cannot show one. Its first real sign in, on 2026-12-30, got 605.
+DJI's server decides when a captcha is needed. The first real sign in from this app, on 2026-12-30, got 605.
+
+### Captcha
+
+From the code only. The requests go to the same host with the same headers as the login:
+
+| Path | Sent | Used from `data` |
+|---|---|---|
+| `/apis/apprest/v1/init_data` | `captchaModule` = `AppLogin` | `captchaConfig.AppLogin`: `captchaSwitch`, `captchaList` |
+| `/apis/apprest/v1/validate_captcha` | `captchaType`, `captchaModule` and the result | `captchaTicket`, sent with the login |
+
+With `captchaSwitch` on, Assistant shows the captcha before it sends the login. It uses the first entry in `captchaList`:
+
+| `captchaType` | Shown as | Result field |
+|---|---|---|
+| `googleCaptcha` | `https://account.djicdn.com/google_captcha_v2_electron.min.html` in a frame | `gRecaptchaResponse` |
+| `aliCaptchaV2` | `https://account.djicdn.com/ali_captcha_v2.min.html` in its own window | `captchaVerifyParam`, `scene` |
+| `imageCaptcha` | Picture from `/apis/apprest/v1/vcode` | `verificationCode`, `srandom` |
+
+This app only shows the first kind. The page around the frame posts it `{type: "init", cfg: {siteKey}}`, with the key from
+`sdkConfig["google.siteKey"]`, and gets `{type: "RESULT", ok, data}` back.
 
 Activation itself only sends the user ID, not the token.
 
