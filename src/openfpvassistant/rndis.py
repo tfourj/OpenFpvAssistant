@@ -1,7 +1,8 @@
-"""Ethernet frames over the goggles' USB network interface, which macOS has no driver for."""
+"""Ethernet frames over the goggles' USB network interface, without the system's driver."""
 
 import contextlib
 import struct
+import sys
 import time
 
 from . import log
@@ -46,7 +47,7 @@ def unpack_frames(data):
 
 
 class RndisLink:
-    """Opens the network interface of a device. Needs no driver and changes nothing on the device."""
+    """Opens the network interface of a device. Changes nothing on the device."""
 
     def __init__(self, device):
         import usb.core
@@ -56,10 +57,12 @@ class RndisLink:
         self._device = device
         self._request = 0
         self._claimed = []
+        self._detached = []
         try:
             interface = usb.util.find_descriptor(device.get_active_configuration(), bInterfaceNumber=DATA)
             if interface is None or {e.bEndpointAddress for e in interface} != {READ, WRITE}:
                 raise TransportError("the device has no known network interface")
+            self._detach_driver()
             for number in (CONTROL, DATA):
                 usb.util.claim_interface(device, number)
                 self._claimed.append(number)
@@ -75,6 +78,16 @@ class RndisLink:
             self.close()
             raise
         log.add("usb", "opened the USB network interface")
+
+    def _detach_driver(self):
+        """Linux uses the interface for a network connection of its own, which has to end first."""
+        if not sys.platform.startswith("linux"):
+            return
+        # The driver holds both interfaces and leaves both when it is taken off the first.
+        for number in (CONTROL, DATA):
+            if self._device.is_kernel_driver_active(number):
+                self._device.detach_kernel_driver(number)
+                self._detached.append(number)
 
     def _ask(self, kind, body):
         self._request += 1
@@ -123,4 +136,8 @@ class RndisLink:
             with contextlib.suppress(errors):
                 self._usb.util.release_interface(self._device, number)
         self._claimed = []
+        for number in self._detached:
+            with contextlib.suppress(errors):
+                self._device.attach_kernel_driver(number)
+        self._detached = []
         self._usb.util.dispose_resources(self._device)

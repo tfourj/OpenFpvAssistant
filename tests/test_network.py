@@ -211,6 +211,9 @@ class PretendDevice:
     def get_active_configuration(self):
         return None
 
+    def is_kernel_driver_active(self, number):
+        return False
+
     def ctrl_transfer(self, kind, request, value, index, data, timeout):
         if kind == 0x21:
             self.message = struct.unpack_from("<3I", data)
@@ -247,3 +250,36 @@ def test_link_is_released_when_refused(usb_util):
     with pytest.raises(TransportError, match="refused"):
         rndis.RndisLink(PretendDevice(status=0xC0000001))
     assert ("release", 0) in usb_util and ("release", 1) in usb_util
+
+
+class LinuxDevice(PretendDevice):
+    """Has the system's network driver on both interfaces, which leaves them together."""
+
+    def __init__(self, calls, status=0):
+        super().__init__(status)
+        self.calls, self.active = calls, True
+
+    def is_kernel_driver_active(self, number):
+        return self.active
+
+    def detach_kernel_driver(self, number):
+        self.active = False
+        self.calls.append(("detach", number))
+
+    def attach_kernel_driver(self, number):
+        self.active = True
+        self.calls.append(("attach", number))
+
+
+@pytest.mark.parametrize("status", [0, 0xC0000001])
+def test_linux_driver_is_taken_off_and_put_back(usb_util, monkeypatch, status):
+    monkeypatch.setattr(rndis.sys, "platform", "linux")
+    device = LinuxDevice(usb_util, status)
+    if status:
+        with pytest.raises(TransportError, match="refused"):
+            rndis.RndisLink(device)
+    else:
+        rndis.RndisLink(device).close()
+    assert usb_util == [
+        ("detach", 0), ("claim", 0), ("claim", 1), ("release", 0), ("release", 1), ("attach", 0), ("dispose",),
+    ]
