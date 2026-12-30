@@ -5,6 +5,7 @@
 | `src/opendjiassistant/duml.py` | Packs and finds DUML packets |
 | `src/opendjiassistant/transport.py` | Finds and opens devices over USB bulk or serial |
 | `src/opendjiassistant/device.py` | Read requests and their replies |
+| `src/opendjiassistant/activation.py` | Activation messages and server request |
 | `src/opendjiassistant/signing.py` | Reads the signing value from an installed DJI Assistant 2 |
 | `src/opendjiassistant/firmware.py` | Version list, signed config and checked downloads |
 | `src/opendjiassistant/server.py` | Local server behind the app window |
