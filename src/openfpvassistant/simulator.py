@@ -67,7 +67,10 @@ class SimulatedGoggles:
         self.reports_small_files = b"zv300" not in board
         self._file = None
         self._next_report = 0.0
-        self.restarted = False
+        self.updated = False
+        # After how many progress reports they restart, which ends the USB connection.
+        self.restart_after = None
+        self.restarts = 0
         self.reporting = False
         if not activated:
             self.ask()
@@ -141,9 +144,7 @@ class SimulatedGoggles:
             return b"\0"
         if command == 0x41 and payload == b"\4":
             self.reporting = False
-            return b"\0"
-        if command == 0x0B and len(payload) == 14:
-            self.restarted = True
+            self.updated = self.update_plan == [(4, 1)]
             self.update_state = "idle"
             return b"\0"
         return REFUSED
@@ -239,6 +240,12 @@ class SimulatedGoggles:
                 return b""
             time.sleep(max(0.0, wait))
             self._report_file()
+        if not self._replies and self.reporting and self.restart_after is not None:
+            self.restart_after -= 1
+            if self.restart_after < 0:
+                self.restart_after = None
+                self.restarts += 1
+                raise TransportError("USB read failed: no such device")
         if not self._replies and self.reporting:
             self._report()
         return self._replies.pop(0) if self._replies else b""

@@ -8,11 +8,11 @@ from dataclasses import dataclass
 
 from . import firmware, log
 from .device import MODULES, PC, Device, DeviceError
-from .duml import MAX_LENGTH, NEEDS_REPLY, OVERHEAD, Packet
+from .duml import MAX_LENGTH, NEEDS_REPLY, OVERHEAD, Decoder, Packet
 from .simulator import SimulatedGoggles
 from .transport import TransportError
 
-ENTER, PREPARE, VERIFY, REBOOT, TRANSFER, CONTROL, STATUS = 0x07, 0x08, 0x0A, 0x0B, 0x2A, 0x41, 0x42
+ENTER, PREPARE, VERIFY, TRANSFER, CONTROL, STATUS = 0x07, 0x08, 0x0A, 0x2A, 0x41, 0x42
 # What Assistant sends for a normal update. It uses 5 to force one.
 MODE = 4
 USE_PACKETS = 2
@@ -146,10 +146,6 @@ def build_verify():
     return bytes(17)
 
 
-def build_reboot():
-    return struct.pack("<BBI8x", 1, 1, 1000)
-
-
 def parse_enter(payload):
     """Return the package type, once packets are known to work."""
     if len(payload) < 3 or not payload[1] & USE_PACKETS:
@@ -201,14 +197,20 @@ def explain(report):
 
 
 class Installer(Device):
-    """Runs one update. silence and stall are how long the goggles may go without any progress."""
+    """Runs one update.
 
-    def __init__(self, transport, silence=120.0, stall=15.0):
+    silence is how long the goggles may install without a report, 20 minutes like in Assistant. stall is how long a file
+    may make no progress. reconnect opens every connected device again, since goggles restart during an update.
+    """
+
+    def __init__(self, transport, silence=1200.0, stall=15.0, reconnect=None):
         if type(transport) is not SimulatedGoggles:
             raise TypeError("updates only run on simulated goggles for now")
         super().__init__(transport)
         self._silence = silence
         self._stall = stall
+        self._reconnect = reconnect
+        self._serial = None
         self._module = None
         self._reports = []
 
@@ -229,7 +231,7 @@ class Installer(Device):
             raise UpdateError(f"{what}: {e}", started)
 
     def install(self, package, serial=None, progress=lambda text, percent: None):
-        """Install a package on the goggles with this serial number, then restart them."""
+        """Install a package on the goggles with this serial number. They restart on their own."""
         progress("Checking the goggles", None)
         info = self.info()
         if info.product not in MODULES or info.firmware is None:
@@ -239,6 +241,7 @@ class Installer(Device):
         if serial is not None and info.serial != serial:
             raise UpdateError("these are not the goggles that were confirmed")
         self._module = MODULES[info.product].firmware
+        self._serial = info.serial
 
         progress("Entering update mode", None)
         package_type = self._enter()
@@ -248,8 +251,6 @@ class Installer(Device):
         # From here a lost reply can mean that the goggles are already writing.
         self._ask(VERIFY, build_verify(), 120.0, "the goggles did not accept the package", True)
         self._follow(progress)
-        progress("Restarting the goggles", None)
-        self._ask(REBOOT, build_reboot(), 5.0, "the update is done, but restart the goggles yourself", True)
 
     def _enter(self):
         try:
@@ -378,10 +379,28 @@ class Installer(Device):
             try:
                 packets = self._receive(min(0.5, self._silence))
             except TransportError as e:
-                raise UpdateError(f"lost the goggles: {e}, {waiting}", True)
+                progress("Waiting for the goggles to restart, keep them on and connected", None)
+                if not self._come_back(last + self._silence):
+                    raise UpdateError(f"lost the goggles: {e}, {waiting}", True)
+                continue
             for packet in packets:
                 if not packet.is_reply:
                     self._pushed(packet)
+
+    def _come_back(self, deadline):
+        """Connect to the same goggles again. They go on with the update and its reports after a restart."""
+        super().close()
+        while self._reconnect and time.monotonic() < deadline:
+            time.sleep(min(1.0, self._silence / 10))
+            with contextlib.suppress(TransportError):
+                for transport in self._reconnect():
+                    self._transport, self._decoder = transport, Decoder()
+                    with contextlib.suppress(DeviceError, TransportError):
+                        if self._serial and self.info().serial == self._serial:
+                            log.add("usb", "the goggles are back")
+                            return True
+                    transport.close()
+        return False
 
     def _stop_reports(self):
         # The result is known already, so a missing reply does not matter.

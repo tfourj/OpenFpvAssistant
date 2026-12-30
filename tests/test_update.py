@@ -61,7 +61,6 @@ def test_messages_have_the_traced_layout():
     assert update.build_block(5, b"data") == bytes.fromhex("0405000000") + b"data"
     assert update.build_end(b"m" * 16) == b"\3" + b"m" * 16
     assert update.build_verify() == b"\0" * 17
-    assert update.build_reboot() == bytes.fromhex("0101e8030000") + b"\0" * 8
 
 
 def test_replies_have_the_traced_layout():
@@ -120,9 +119,9 @@ def test_damaged_or_missing_module_is_not_sent(folder):
 
 def test_install(goggles, package, folder):
     steps = install(goggles, package, serial="DEMO0000000000")
-    assert commands(goggles) == [0x07, 0x08, *FILES, 0x0A, 0x41, 0x0B]
+    assert commands(goggles) == [0x07, 0x08, *FILES, 0x0A, 0x41]
     assert goggles.update_files == {file.name: (folder / file.name).read_bytes() for file in package.files}
-    assert goggles.restarted
+    assert goggles.updated
     assert Device(goggles).info().firmware == "10.00.69.07"
     assert [percent for text, percent in steps if text.startswith("Installing")] == [0, 40, 80]
     sent = [percent for text, percent in steps if text == "Sending"]
@@ -135,7 +134,7 @@ def test_lost_blocks_are_sent_again(goggles, package, folder, loss):
     goggles.lose = lambda number: chance.random() < loss
     install(goggles, package, stall=2.0)
     assert goggles.update_files[NEW] == (folder / NEW).read_bytes()
-    assert goggles.restarted
+    assert goggles.updated
 
 
 def test_lost_end_is_sent_again(goggles, package):
@@ -150,7 +149,7 @@ def test_lost_end_is_sent_again(goggles, package):
 
     goggles.lose = lose
     install(goggles, package)
-    assert 244 in lost and goggles.restarted
+    assert 244 in lost and goggles.updated
 
 
 def test_blocks_that_never_arrive(goggles, package):
@@ -166,7 +165,7 @@ def test_blocks_that_never_arrive(goggles, package):
 def test_small_files_without_reports(goggles, package, folder):
     goggles.reports_small_files = False
     install(goggles, package)
-    assert commands(goggles) == [0x07, 0x08, *FILES, 0x0A, 0x41, 0x0B]
+    assert commands(goggles) == [0x07, 0x08, *FILES, 0x0A, 0x41]
     assert goggles.update_files == {file.name: (folder / file.name).read_bytes() for file in package.files}
 
 
@@ -181,7 +180,7 @@ def test_lost_block_without_reports(goggles, package):
     goggles.lose = lose
     install(goggles, package)
     assert commands(goggles)[2:6] == [(0x2A, 1), (0x2A, 3)] * 2
-    assert goggles.restarted
+    assert goggles.updated
 
 
 def test_file_that_never_arrives_without_reports(goggles, package):
@@ -204,7 +203,7 @@ def test_late_report_about_another_file(goggles, package, monkeypatch):
 
     monkeypatch.setattr(goggles, "_start_file", late)
     install(goggles, package)
-    assert goggles.restarted
+    assert goggles.updated
 
 
 def test_blocks_are_not_logged(goggles, package):
@@ -238,7 +237,7 @@ def test_cable_pulled_while_sending(goggles, package):
     # Trying again after that works.
     goggles.blocks_left = None
     install(goggles, package)
-    assert goggles.restarted
+    assert goggles.updated
 
 
 def test_file_damaged_on_the_way(goggles, package, monkeypatch):
@@ -276,11 +275,11 @@ def test_goggles_without_packets(goggles, package, monkeypatch):
 
 
 @pytest.mark.parametrize("reason, text", [(3, "wrong signature"), (9, "not allowed"), (77, "reason 77")])
-def test_failed_update_is_explained_and_not_restarted(goggles, package, reason, text):
+def test_failed_update_is_explained(goggles, package, reason, text):
     goggles.update_plan = [(3, 10), (4, reason)]
     with pytest.raises(UpdateError, match=f"{text}.*2805 with code 55") as e:
         install(goggles, package)
-    assert e.value.started and not goggles.restarted
+    assert e.value.started and not goggles.updated
     assert Device(goggles).info().firmware == "10.00.67.17"
 
 
@@ -288,7 +287,25 @@ def test_goggles_that_go_silent(goggles, package, monkeypatch):
     monkeypatch.setattr(goggles, "_report", lambda: None)
     with pytest.raises(UpdateError, match="stopped reporting.*do not start again") as e:
         install(goggles, package)
-    assert e.value.started and not goggles.restarted
+    assert e.value.started and not goggles.updated
+
+
+def reconnecting(goggles, *devices):
+    return Installer(goggles, silence=0.3, stall=0.3, reconnect=lambda: iter(devices))
+
+
+def test_goggles_restart_during_the_update(goggles, package):
+    goggles.restart_after = 2
+    reconnecting(goggles, SimulatedGoggles(serial=b"OTHER000000000"), goggles).install(package)
+    assert goggles.restarts == 1 and goggles.updated
+    assert Device(goggles).info().firmware == "10.00.69.07"
+
+
+def test_goggles_that_do_not_come_back(goggles, package):
+    goggles.restart_after = 1
+    with pytest.raises(UpdateError, match="lost the goggles.*do not start again") as e:
+        reconnecting(goggles, SimulatedGoggles(serial=b"OTHER000000000")).install(package)
+    assert e.value.started and not goggles.updated
 
 
 def test_real_goggles_are_refused():

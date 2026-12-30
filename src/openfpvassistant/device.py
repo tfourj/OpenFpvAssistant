@@ -1,5 +1,6 @@
 """Reads a device's identity and activation status. Every command here only reads."""
 
+import contextlib
 import enum
 import struct
 import time
@@ -224,6 +225,13 @@ def read_connected():
 def listen_connected(seconds):
     """Return (info, pushed packets) of the first device that answers, or None."""
     return use_connected(Listener, lambda device: device.listen(seconds))
+
+
+def reopen_connected():
+    """Open the connected devices one after another, leaving out those that can't be opened yet."""
+    for port in find_ports():
+        with contextlib.suppress(TransportError):
+            yield port.open()
 
 
 def use_connected(kind, action):
