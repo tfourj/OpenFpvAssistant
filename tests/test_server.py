@@ -2,6 +2,7 @@ import json
 import os
 import threading
 import time
+from urllib.parse import quote
 
 import pytest
 
@@ -84,6 +85,38 @@ def test_saved_firmware_needs_the_token_and_post(client):
         path = f"/api/firmware/zv300/{action}/01.00.1500"
         assert client(path, "POST", **{"X-Token": "wrong"})[0] == 403 and client(path)[0] == 404
     assert client("/api/firmware/zv300/remove/..", "POST")[0] == 502 and os.path.isdir(folder)
+
+
+def read_version(tmp_path, version="01.00.0700"):
+    """Return a version as another computer has it, the config first."""
+    folder = tmp_path / "copy"
+    folder.mkdir()
+    simulator.write_version(folder, "zv300", version=version)
+    return sorted(((path.name, path.read_bytes()) for path in folder.iterdir()), key=lambda f: ".cfg." not in f[0])
+
+
+def send_files(client, files, **headers):
+    listed = quote(json.dumps([[name, len(data)] for name, data in files]))
+    body = b"".join(data for _, data in files)
+    return client("/api/firmware-import", "POST", body, **({"X-Files": listed} | headers))
+
+
+def test_import(client, tmp_path):
+    files = read_version(tmp_path)
+    status, body = send_files(client, files)
+    assert (status, json.loads(body)) == (200, {"product": "zv300", "version": "01.00.0700"})
+    assert json.loads(client("/api/firmware/zv300/downloads")[1])["versions"] == {"01.00.0700": True}
+
+
+def test_refused_imports(client, tmp_path):
+    files = read_version(tmp_path)
+    assert send_files(client, files, **{"X-Token": "wrong"})[0] == 403
+    for listed in ("", "5", "[[1, 2]]", '[["a.cfg.sig", -1]]', '[["a.cfg.sig"]]'):
+        assert send_files(client, files, **{"X-Files": listed})[0] == 502
+    client.app._install = {"state": "running"}
+    status, body = send_files(client, files)
+    assert status == 502 and "wait for" in json.loads(body)["error"]
+    assert not list(tmp_path.glob("zv300*")) and not list(tmp_path.glob("import-*"))
 
 
 def test_download_again(client, monkeypatch):

@@ -131,3 +131,57 @@ def test_compare():
     old, new = (firmware.parse_config(config(content=c)) for c in ("aa", "bb"))
     assert firmware.compare(old, new) == [("2805", "changed")]
     assert firmware.compare(old, old) == [("2805", "same")]
+
+
+def make_version(version="01.00.1600", file="zv902_2805.sig", data=MODULE):
+    raw = config(version, file, data).replace(b"<device>", b'<device id="zv902">')
+    # The size of the header's payload grows with the product.
+    raw = bytearray(raw)
+    struct.pack_into("<5I", raw, 8, len(raw), 0, 0xE0, 0, len(raw) - 0xE0)
+    return [("zv902.cfg.sig", bytes(raw)), (file, data)]
+
+
+def import_files(parent, files, sizes=None):
+    listed = sizes or [(name, len(data)) for name, data in files]
+    body = io.BytesIO(b"".join(data for _, data in files))
+    claim = lambda product, version: contextlib.nullcontext()
+    return firmware.import_version(str(parent), listed, body.read, ["zv902"], claim)
+
+
+def test_import(tmp_path):
+    files = [*make_version(), ("notes.sig", b"other")]
+    # Browsers may rename a config when it is saved twice.
+    files[0] = ("zv902 (1).cfg.sig", files[0][1])
+    assert import_files(tmp_path, files) == ("zv902", "01.00.1600")
+    folder = tmp_path / "zv902-01.00.1600"
+    assert sorted(path.name for path in folder.iterdir()) == ["zv902.cfg.sig", "zv902_2805.sig"]
+    assert firmware.is_verified(str(folder), "zv902", "01.00.1600")
+    assert list(tmp_path.iterdir()) == [folder]
+
+
+@pytest.mark.parametrize("change, message", [
+    (lambda files: [], "all files"),
+    (lambda files: files[1:], "all files"),
+    (lambda files: [files[0], files[0], files[1]], "all files"),
+    (lambda files: files[:1], "also needs zv902_2805.sig"),
+    (lambda files: [files[0], (files[1][0], MODULE[:-1])], "incomplete"),
+    (lambda files: [files[0], (files[1][0], MODULE[:-1] + b"x")], "damaged"),
+    (lambda files: [("a.cfg.sig", b"nonsense"), files[1]], "signed config"),
+    (lambda files: [("a.cfg.sig", files[0][1].replace(b"zv902", b"wm169", 1)), files[1]], "not supported"),
+    (lambda files: [("a.cfg.sig", bytes(firmware.MAX_REPLY + 1)), files[1]], "too large"),
+])
+def test_bad_imports_change_nothing(tmp_path, change, message):
+    import_files(tmp_path, make_version())
+    before = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+    with pytest.raises(FirmwareError, match=message):
+        import_files(tmp_path, change(make_version()))
+    assert {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()} == before
+    assert len(list(tmp_path.iterdir())) == 1
+
+
+def test_import_that_stops_early(tmp_path):
+    files = make_version()
+    sizes = [(name, len(data)) for name, data in files]
+    with pytest.raises(FirmwareError, match="did not arrive whole"):
+        import_files(tmp_path, [files[0], (files[1][0], MODULE[:50])], sizes)
+    assert list(tmp_path.iterdir()) == []

@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import struct
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -344,6 +345,61 @@ def remove(folder):
         os.remove(path)
     with contextlib.suppress(OSError):
         os.rmdir(folder)
+
+
+def import_version(parent, files, read, products, claim):
+    """Save a version from files that arrive one after another, and return its product and version.
+
+    files lists each name and size in the order they arrive, the config first. read(size) returns the next bytes.
+    A version is only saved once every module matches the config. claim(product, version) is held meanwhile.
+    """
+    name, size = files[0] if files else ("", 0)
+    if not name.endswith(".cfg.sig") or any(other.endswith(".cfg.sig") for other, _ in files[1:]):
+        raise FirmwareError("choose all files of one version, with one that ends in .cfg.sig")
+    if size > MAX_REPLY:
+        raise FirmwareError(f"{name} is too large")
+    raw = b"".join(_read_file(name, size, read))
+    config = parse_config(raw)
+    product, version = check_product(config.product), check_version(config.version)
+    if product not in products:
+        raise FirmwareError(f"firmware for {product} is not supported")
+    modules = {module.file: module for module in config.modules.values()}
+    sizes = dict(files)
+    if missing := sorted(modules.keys() - sizes.keys()):
+        raise FirmwareError(f"{version} also needs {', '.join(missing)}")
+    if not modules or any(sizes[file] != module.size for file, module in modules.items()):
+        raise FirmwareError(f"the files do not belong to {version}, or are incomplete")
+    os.makedirs(parent, exist_ok=True)
+    if shutil.disk_usage(parent).free < sum(module.size for module in modules.values()):
+        raise FirmwareError("not enough free space")
+    with tempfile.TemporaryDirectory(prefix="import-", dir=parent) as temporary:
+        for file, size in files[1:]:
+            # Other files that were chosen too are only read over.
+            path = os.path.join(temporary, file) if file in modules else os.devnull
+            digest = hashlib.md5()
+            with open(path, "wb") as f:
+                for chunk in _read_file(file, size, read):
+                    digest.update(chunk)
+                    f.write(chunk)
+            if file in modules and digest.hexdigest() != modules[file].md5:
+                raise FirmwareError(f"{file} is damaged or from another version")
+        with open(os.path.join(temporary, f"{product}.cfg.sig"), "wb") as f:
+            f.write(raw)
+        folder = version_folder(parent, product, version)
+        with claim(product, version):
+            os.makedirs(folder, exist_ok=True)
+            for file in os.listdir(temporary):
+                os.replace(os.path.join(temporary, file), os.path.join(folder, file))
+    return product, version
+
+
+def _read_file(name, size, read):
+    while size:
+        chunk = read(min(size, CHUNK))
+        if not chunk:
+            raise FirmwareError(f"{name} did not arrive whole")
+        size -= len(chunk)
+        yield chunk
 
 
 def download(product, version, signing_value, folder, progress=lambda done, total: None, again=False):
