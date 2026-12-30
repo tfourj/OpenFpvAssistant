@@ -19,7 +19,8 @@ class Modules:
 
 
 # The module that answers first may know neither, so each product lists who to ask.
-MODULES = {"zv902": Modules(firmware=Address(0x1C, 5), activation=Address(0x1C, 4))}
+GOGGLES = Modules(firmware=Address(0x1C, 5), activation=Address(0x1C, 4))
+MODULES = {"zv902": GOGGLES, "zv300": GOGGLES}
 
 
 class DeviceError(Exception):

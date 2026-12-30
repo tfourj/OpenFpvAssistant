@@ -61,3 +61,16 @@ def test_reads_a_real_version_reply():
 def test_unknown_activation_layout(payload):
     with pytest.raises(DeviceError):
         device.parse_activation(payload)
+
+
+def test_reads_goggles_n3_that_are_not_activated():
+    goggles = SimulatedGoggles(activated=False)
+    answer = goggles._answer
+
+    def answer_as_n3(packet):
+        payload = answer(packet)
+        return payload.replace(b"zv902", b"zv300") if packet.command == 1 else payload
+
+    goggles._answer = answer_as_n3
+    info = Device(goggles).info()
+    assert (info.product, info.firmware, info.activated) == ("zv300", "10.00.67.17", False)
