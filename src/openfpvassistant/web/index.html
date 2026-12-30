@@ -1403,7 +1403,7 @@ function driverRows({ state, interface: number, driver }) {
   if (state !== "missing") return [row("USB driver", ...driverStates[state])];
   const steps = make("li", { hidden: true }, make("ol", {}, ...[
     "Open Device Manager and choose View > Devices by connection.",
-    `Find the entry of the device whose hardware ID in Properties > Details ends in MI_${hex(number)}.`,
+    `Find BULK Interface below the device. Its hardware ID in Properties > Details ends in MI_${hex(number)}.`,
     "Choose Update driver > Browse my computer > Let me pick from a list.",
     "Choose Universal Serial Bus devices, then WinUsb Device, and confirm the warning.",
     "Reconnect the device.",
