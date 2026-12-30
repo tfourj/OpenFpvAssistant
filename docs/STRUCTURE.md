@@ -36,6 +36,7 @@
 | `src/openfpvassistant/simulator.py` | Pretend devices and activation server for tests and `--demo` |
 | `packaging/` | Builds and checks the app for macOS, Windows and Linux |
 | `.github/workflows/build.yml` | Builds all three on GitHub |
+| `.github/release-notes.md` | Start of the notes for each release |
 | `docs/usage.md` | Commands, what is sent and what is saved |
 | `docs/development.md` | Running from source, tests and builds |
 | `docs/protocol.md` | What was traced in DJI Assistant 2 |

@@ -86,16 +86,21 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
 
-      # A draft, so it can be looked at before anyone else sees it.
+      # A draft, so FEATURES can be filled in before anyone else sees it.
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           # A tag like v1.1.0-rc1 is a beta.
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then beta=--prerelease; fi
+          sed -i "s/TAG/$GITHUB_REF_NAME/g" .github/release-notes.md
           gh release create "$GITHUB_REF_NAME" OpenFpvAssistant-* --title "OpenFpvAssistant $GITHUB_REF_NAME" \
-            --draft ${beta:-} --verify-tag -R "$GITHUB_REPOSITORY"
+            --notes-file .github/release-notes.md --generate-notes --draft ${beta:-} --verify-tag -R "$GITHUB_REPOSITORY"
