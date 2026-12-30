@@ -95,14 +95,14 @@ The updater is module `0x1C`:5.
 4. The files go over FTP, or as packets with `0x2A`.
 5. `0x0A` starts the check on the device. For a tar it carries the MD5 of the tar. For separate files Assistant leaves
    it zero, and the Goggles 3 updater does not look at it in modes 4 and 5.
-6. The device reports its progress with `0x42`. Assistant stops the reports with `0x41`, then `0x0B` restarts the device.
+6. The device reports its progress with `0x42` and restarts on its own. Once it reports the end, Assistant stops the
+   reports with `0x41`. It waits up to 20 minutes for each report.
 
 | Command | Size | Payload |
 |---|---|---|
 | `0x07` | 9 | Action 0, upgrade mode, then zeros. Assistant sends mode 4, or 5 to force an update |
 | `0x08` | 13 | 0, total size at 1 (8 bytes), the chosen transfer flag at 9 (2 bytes), package type at 11, 0 |
 | `0x0A` | 17 | 0, then the MD5 |
-| `0x0B` | 14 | `01 01`, 1000 at 2 (4 bytes), then zeros |
 
 A Goggles N3 answered `0x07` with `00 02 00` after 1.5 seconds, so it only takes packets, with package type 1. No new
 network link showed up on the Mac within 12 seconds. The Goggles 3 settings name `192.168.60.2` and
@@ -164,9 +164,22 @@ it outside update mode, which does not matter for updates, since the N3 does not
 
 Assistant uses the same update method for the Goggles 3 and N3. The device checks DJI's signatures itself.
 
-`update --demo` sends the config and modules as packets to pretend goggles, which follow these notes and so cannot prove
-them right. Real goggles are refused. The goggles' side was read from a Goggles 3. On an N3, modules and everything from
-`0x0A` on were not tried. The layout of `0x0C` is not known, so it is not sent.
+`update` accepts a Goggles N3 or pretend goggles. The pretend ones follow these notes and so cannot prove them right. The
+goggles' side was read from a Goggles 3. On an N3, modules and everything from `0x0A` on were not tried. The layout of
+`0x0C` is not known, so it is not sent.
+
+### Restarts and failures
+
+From the Goggles 3 updater and its `upgrade.json`. An N3 may differ.
+
+- The system is updated with Android's A/B method, which writes to the unused copy. The other modules have no such note.
+- The goggles save the current step and the computer's address. After a restart they go on and send reports again.
+- After an unexpected restart they try again, up to 3 times. A failed update is not repeated.
+- Updates are refused below 20 percent battery, and so are versions with a lower anti-rollback value.
+
+Assistant has no separate repair for these goggles. If their modules do not match, the goggles can ask for a consistency
+update, and Assistant then sends the whole version again. Otherwise installing a version again is the only way it has.
+That needs goggles that still start and answer over USB. Assistant sends `0x0B` only to other devices.
 
 ## Activation
 
