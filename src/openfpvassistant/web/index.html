@@ -79,7 +79,7 @@
   }
   button:hover:not(:disabled) { border-color: var(--accent); background: #32373e; }
   #status-rows ol + .choices { margin: 8px 0; }
-  .command { display: block; margin: 6px 0; font-size: 13px; overflow-wrap: anywhere; user-select: text; }
+  .command { display: block; font-size: 13px; text-align: left; overflow-wrap: anywhere; user-select: text; }
   .choices { display: inline-flex; flex-wrap: wrap; gap: 6px; }
   .choices button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
   button:has(> .icon) { display: inline-flex; align-items: center; gap: 8px; }
@@ -329,6 +329,11 @@
   <h2 id="ports-title">Choose device</h2>
   <div id="ports-body" class="steps" aria-live="polite"></div>
 </dialog>
+<dialog id="access" aria-labelledby="access-title">
+  <button id="access-close" class="plain close" aria-label="Close">✕</button>
+  <h2 id="access-title">Allow USB access?</h2>
+  <div id="access-body" class="steps" aria-live="polite"></div>
+</dialog>
 <dialog id="logs" aria-labelledby="logs-title">
   <button id="logs-close" class="plain close" aria-label="Close">✕</button>
   <div class="head">
@@ -492,6 +497,8 @@ async function readDevice(reading) {
   // It was plugged in while the search ended.
   if (missed && ports) attempts ||= 1;
   $("refresh").disabled = false;
+  if (connected) $("access").close();
+  else if (ports) askAccess().catch(() => {});
   return connected;
 }
 
@@ -1400,48 +1407,69 @@ const accessStates = {
   ready: ["Allowed", "good"], reconnect: ["Reconnect the device", "bad"], missing: ["udev rule missing", "bad"],
 };
 
-// Kept here, as the rows are made again when the status is updated.
-const usbRule = { busy: false, error: null, steps: false };
+// Asked once on its own, after that only from Settings.
+let askedAccess = false;
 
-async function allowUsb() {
-  Object.assign(usbRule, { busy: true, error: null });
-  refreshStatus();
-  try {
-    await api("device/access/allow", "POST");
-    // What is plugged in counts as new, so it is tried with the new access.
-    ports = null;
-  } catch (error) { usbRule.error = error; }
-  usbRule.busy = false;
-  await refreshStatus();
+/** Asks how to get access when Linux does not let the app open the device that is plugged in. */
+async function askAccess() {
+  if (askedAccess) return;
+  askedAccess = true;
+  while (document.querySelector("dialog[open]")) await pause(1000);
+  const access = await api("device/access");
+  if (access?.system !== "linux" || access.state !== "missing" || connected || !ports) askedAccess = false;
+  else openAccess(access);
 }
 
-/** Shows whether Linux lets the app open devices, and how to allow it. Other systems need nothing. */
-function accessRows({ state, command }) {
-  if (state !== "missing") return [row("USB access", ...accessStates[state])];
+function openAccess(access, error = null) {
+  const allow = make("button", { className: "main", textContent: "Allow" });
+  allow.onclick = () => allowAccess(access);
+  $("access-body").replaceChildren(
+    line("Linux does not let this app open DJI devices yet. "
+      + "Allow adds a udev rule for them, and the system may ask for your password."),
+    ...(error ? [problem(error)] : []),
+    allow,
+    make("button", { textContent: "Do it manually", onclick: () => showAccessSteps(access) }),
+    make("button", { textContent: "Not now", onclick: () => $("access").close() }));
+  if (!$("access").open) $("access").showModal();
+  allow.focus();
+}
+
+async function allowAccess(access) {
+  const buttons = $("access-body").querySelectorAll("button");
+  buttons.forEach(button => button.disabled = true);
+  buttons[0].prepend(make("span", { className: "spinner" }));
+  try {
+    const { state } = await api("device/access/allow", "POST");
+    // What is plugged in counts as new, so it is tried with the new access.
+    ports = null;
+    if (state === "reconnect") $("access-body").replaceChildren(line("Reconnect the device."));
+    else $("access").close();
+  } catch (error) {
+    if ($("access").open) openAccess(access, error);
+  }
+  refreshStatus();
+}
+
+function showAccessSteps(access) {
   const copy = make("button", { textContent: "Copy command" });
   copy.onclick = async () => {
     try {
-      await navigator.clipboard.writeText(command);
+      await navigator.clipboard.writeText(access.command);
       copy.textContent = "Copied";
     } catch { copy.textContent = "Could not copy"; }
     setTimeout(() => copy.textContent = "Copy command", 1500);
   };
-  const steps = make("li", { hidden: !usbRule.steps },
-    make("ol", {},
-      make("li", {}, "Run this in a terminal:", make("code", { className: "command", textContent: command })),
-      make("li", { textContent: "Reconnect the device." })),
-    make("span", { className: "choices" }, copy));
-  const allow = make("button", {
-    textContent: usbRule.busy ? "Waiting…" : "Allow", disabled: usbRule.busy, onclick: allowUsb,
-    title: "Adds the udev rule. The system asks for your password.",
-  });
-  const manual = make("button", { textContent: "Do it manually" });
-  manual.onclick = () => { usbRule.steps = !(steps.hidden = !steps.hidden); };
-  return [
-    row("USB access", ...accessStates.missing, manual, allow),
-    ...(usbRule.error ? [make("li", {}, problem(usbRule.error))] : []),
-    steps,
-  ];
+  $("access-body").replaceChildren(
+    line("Run this in a terminal, then reconnect the device:"),
+    make("code", { className: "command", textContent: access.command }),
+    copy, make("button", { textContent: "Back", onclick: () => openAccess(access) }));
+  copy.focus();
+}
+
+/** Shows whether Linux lets the app open devices. Other systems need nothing. */
+function accessRow(access) {
+  const allow = make("button", { textContent: "Allow…", onclick: () => openAccess(access) });
+  return row("USB access", ...accessStates[access.state], ...(access.state === "missing" ? [allow] : []));
 }
 
 const driverNames = { auto: "Automatic", winusb: "WinUSB", dji: "DJI Assistant 2" };
@@ -1568,7 +1596,7 @@ async function statusRows() {
   const signedIn = account.names[account.source] ?? accountNames[account.source];
   return [
     connected ? row("Device", names[connected.product] ?? connected.product, "good") : row("Device", "Not connected"),
-    ...(access ? (access.system === "windows" ? driverRows(access) : accessRows(access)) : []),
+    ...(access ? (access.system === "windows" ? driverRows(access) : [accessRow(access)]) : []),
     files.ready ? row("Files from DJI", fileSources[files.source], "good")
       : row("Files from DJI", "Missing", "bad", add),
     account.source ? row("DJI account", signedIn, "good") : row("DJI account", "Not signed in", "", signIn),
@@ -1787,6 +1815,7 @@ $("check-status").onclick = async () => {
 };
 $("choose").onclick = () => openPorts();
 $("ports-close").onclick = () => $("ports").close();
+$("access-close").onclick = () => $("access").close();
 $("release-close").onclick = () => $("release").close();
 $("files-close").onclick = () => $("files").close();
 $("add-files").onclick = () => api("assistant").then(showFiles, () => {});
