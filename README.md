@@ -129,10 +129,14 @@ This is not legal advice, and laws differ between countries.
 - The protocol was worked out by studying DJI Assistant 2 so that other software can work with the goggles. Some
   countries allow this for interoperability, such as the EU under Article 6 of Directive 2009/24/EC, with conditions.
 - DJI's terms may still forbid it. Using this app could affect your DJI account or warranty.
+- This is an unofficial project. It is not made, endorsed or supported by DJI, whose names are only used to say what the
+  app works with.
 - This repo has no DJI code, firmware, keys or logos. The app reads what it needs from your own copy of DJI Assistant 2.
 - Downloaded firmware belongs to DJI. Do not share it.
 - Activation goes through DJI's own server with your account. The app does not bypass it.
 - Use it only with devices and accounts that are yours, at your own risk. There is no warranty, see [LICENSE](LICENSE).
+- The builds contain other open source software, such as libusb and, on Linux, Qt. Its licences are in
+  `THIRD-PARTY-LICENSES.txt` in each build.
 
 ## Test
 
