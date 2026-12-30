@@ -11,6 +11,6 @@
 | `src/opendjiassistant/server.py` | Local server behind the app window |
 | `src/opendjiassistant/web/index.html` | App window |
 | `src/opendjiassistant/cli.py` | Commands |
-| `src/opendjiassistant/simulator.py` | Pretend goggles for tests and `--demo` |
+| `src/opendjiassistant/simulator.py` | Pretend goggles and activation server for tests and `--demo` |
 | `docs/protocol.md` | What was traced in DJI Assistant 2 |
 | `tests/` | Tests, run without a device or network |

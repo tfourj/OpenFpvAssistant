@@ -85,7 +85,9 @@ class Device:
         """Send a read command and return (sender, payload) of the matching reply."""
         if not isinstance(command, ReadCommand):
             raise TypeError("only read commands can be sent")
-        command_set, number, flags, payload = command.value
+        return self._exchange(*command.value, receiver, timeout, tries)
+
+    def _exchange(self, command_set, number, flags, payload, receiver, timeout=1.0, tries=3):
         for _ in range(tries):
             self._sequence = self._sequence % 0xFFFF + 1
             packet = Packet(PC, receiver, self._sequence, flags, command_set, number, payload)
@@ -103,11 +105,19 @@ class Device:
     def _wait(self, sent, timeout):
         end = time.monotonic() + timeout
         while (left := end - time.monotonic()) > 0:
+            reply = None
             for packet in self._decoder.feed(self._transport.read(left)):
                 same = (packet.sequence, packet.command_set, packet.command)
                 if packet.is_reply and same == (sent.sequence, sent.command_set, sent.command):
-                    return packet
+                    reply = packet
+                elif not packet.is_reply:
+                    self._pushed(packet)
+            if reply:
+                return reply
         return None
+
+    def _pushed(self, packet):
+        """Called for packets the device sends on its own."""
 
     def info(self):
         sender, payload = self.request(ReadCommand.VERSION)
