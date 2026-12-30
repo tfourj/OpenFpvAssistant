@@ -19,6 +19,10 @@ esac
 
 test -s "$1/OpenFpvAssistant/THIRD-PARTY-LICENSES.txt"
 
+# Only a release may look for updates on its own.
+found=$(find "$1" -name test-build.txt | head -n 1)
+if [ "${GITHUB_REF_TYPE:-}" = tag ]; then [ -z "$found" ]; else [ -n "$found" ]; fi
+
 # This fails without a device, but only gets that far if libusb was packed. The app for Windows prints nothing.
 "$app" info || true
 grep "no DJI device is connected" "$log"

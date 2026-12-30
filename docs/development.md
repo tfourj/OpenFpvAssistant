@@ -27,8 +27,12 @@ On Windows, use `.venv\Scripts\` instead of `.venv/bin/`.
 
 `.github/workflows/build.yml` builds the app for macOS on Apple Silicon, Windows and Linux. Start it under **Actions**,
 or push a tag like `v1.0.0` to also get a draft release. A tag like `v1.1.0-rc1` makes it a beta. The
-tag has to match `__version__` in `src/openfpvassistant/__init__.py`. Write what is new in the draft before you publish it. To build on
-your own system:
+tag has to match `__version__` in `src/openfpvassistant/__init__.py`. Write what is new in the draft before you publish it.
+
+Every pull request is built too. Download the app from **Artifacts** on the run's page, where it is kept for 14 days. Apps
+built without a tag show **test build** next to their version and do not look for updates when they start.
+
+To build on your own system:
 
 ```sh
 .venv/bin/pip install -e '.[package]'

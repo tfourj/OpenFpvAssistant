@@ -19,11 +19,18 @@ commit = os.path.join(workpath, "commit.txt")
 os.makedirs(workpath, exist_ok=True)
 with open(commit, "w") as f:
     subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], stdout=f, check=True)
+# Apps from GitHub without a version tag are for testing.
+test_build = os.path.join(workpath, "test-build.txt")
+is_test = os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("GITHUB_REF_TYPE") != "tag"
+if is_test:
+    open(test_build, "w").close()
 icon = os.path.join(root, "src", "openfpvassistant", "web", "icon.png")
 # libusb itself is a data file there.
 datas, binaries, hidden = collect_all("libusb_package")
 datas.append((os.path.join(root, "src", "openfpvassistant", "web"), "openfpvassistant/web"))
 datas.append((commit, "openfpvassistant"))
+if is_test:
+    datas.append((test_build, "openfpvassistant"))
 
 analysis = Analysis(
     [os.path.join(SPECPATH, "app.py")], pathex=[os.path.join(root, "src")],
