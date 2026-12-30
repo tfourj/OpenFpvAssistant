@@ -85,31 +85,40 @@ serial number's length is at 19 and the serial number at 20.
 From the code of Assistant and of the updater on a Goggles 3 with 01.00.1600. Only `0x07` was tried, on a Goggles N3.
 The updater is module `0x1C`:5.
 
-1. `0x07` enters update mode. Two bytes of flags in the reply say which transfers work: FTP, packets, serial, several
-   files, tar, copy. FTP is bit 1.
-2. The signed config and all modules are packed into one tar, unless the device takes several files. `0x0C` then asks
-   for the device's status.
+1. `0x07` enters update mode. Two bytes of flags in the reply say which transfers work: bit 0 is FTP, bit 1 packets
+   and bit 2 slow packets. A third byte is the package type, 1 if it is missing.
+2. With package type 3, the signed config and all modules are packed into one tar. Otherwise the config is sent first
+   and then every module on its own.
 3. `0x08` prepares the transfer. With FTP, the reply says where to upload to: the IP address at 1 (4 bytes, lowest
    part first), 2 bytes that are probably the port, and the file name at 7 (64 bytes).
-4. The file goes over FTP, or as numbered blocks with `0x09`.
-5. `0x0A` sends the tar's MD5 and starts the check on the device.
+4. The files go over FTP, or as packets with `0x2A`.
+5. `0x0A` sends an MD5 and starts the check on the device. For a tar it is the MD5 of the tar.
 6. The device reports its progress with `0x42`. Assistant stops the reports with `0x41`, then `0x0B` restarts the device.
 
 | Command | Size | Payload |
 |---|---|---|
 | `0x07` | 9 | Action 0, upgrade mode, then zeros. Assistant sends mode 4, or 5 to force an update |
-| `0x08` | 13 | 0, size of the tar at 1 (4 bytes), zeros, transfer flags at 11: `0x0001` packets, `0x0002` FTP, `0x0400` tar |
-| `0x0A` | 17 | 0, then the MD5 of the tar |
+| `0x08` | 13 | 0, total size at 1 (8 bytes), the chosen transfer flag at 9 (2 bytes), package type at 11, 0 |
+| `0x0A` | 17 | 0, then the MD5 |
 | `0x0B` | 14 | `01 01`, 1000 at 2 (4 bytes), then zeros |
 
-A Goggles N3 answered `0x07` with `00 02 00` after 1.5 seconds, so it only takes FTP. No new network link showed up on
-the Mac within 12 seconds. The Goggles 3 settings name `192.168.60.2` and `/blackbox/upgrade` for FTP.
+A Goggles N3 answered `0x07` with `00 02 00` after 1.5 seconds, so it only takes packets, with package type 1. No new
+network link showed up on the Mac within 12 seconds. The Goggles 3 settings name `192.168.60.2` and
+`/blackbox/upgrade` for FTP.
+
+The first byte of `0x2A` is the action:
+
+| Action | Payload after it |
+|---|---|
+| 1 | Starts a file: size (4 bytes), length of the name plus 1, name. The reply has the block size in its first 2 bytes |
+| 4 | One block: its number (4 bytes, from 0), then the data. The goggles report how far they got and what is missing |
+| 3 | Ends a file: its MD5 |
 
 The N3 has a USB network interface of the RNDIS kind, interfaces 0 and 1. macOS has no driver for it, so Assistant comes
 with the HoRNDIS kernel extension. This app talks to the interface directly instead, with its own small TCP client.
 
 The goggles are `192.168.60.2` and the computer can use any other address there. Their FTP server on port 21 also runs
-outside update mode. On the N3 it greets with `220 Hello!`. Logging in and uploading were not tried.
+outside update mode. On the N3 it greets with `220 Hello!`. Uploading was not tried.
 
 Entering clears the leftovers of earlier updates. There is no command to leave: the state is only kept in memory, so a
 restart ends it. The Goggles 3 settings have no timeout for it, and a new `0x07` is accepted meanwhile.
@@ -130,14 +139,14 @@ firmware, 4 for the same version, 5 for cancelled, 6 for a timeout, 8 for the wr
 too old.
 
 The FTP server needs a user and a password, which it compares with `/etc/ftp.conf`. A Goggles 3 with 01.00.1600 does not
-have that file, so its server refuses every login. Assistant has one login for the older goggles and the Goggles 3. It
-sets none for the N3, and its FTP code then uses `anonymous`. An N3 refused both outside update mode.
+have that file, so its server refuses every login. Assistant sets the same login for the Goggles 3 and N3. An N3 refused
+it outside update mode, which does not matter for updates, since the N3 does not offer FTP for them.
 
-Assistant also picks update method 1 for the N3 and 4 for the Goggles 3. The steps above are from method 4, method 1 is
-not traced yet.
+Assistant uses the same update method for the Goggles 3 and N3. The device checks DJI's signatures itself.
 
-The device checks DJI's signatures itself. `update --demo` runs all steps except `0x0C`, whose layout is not known. Real
-goggles are refused until the login is known, since a wrong step could leave them unusable.
+`update --demo` was built before the flags were understood. It sends one tar over FTP and puts the flags of `0x08` in the
+wrong place, so it does not match what an N3 needs. Real goggles are refused. Not known yet: which MD5 `0x0A` needs when
+the files are sent on their own, the layout of the reports about missing blocks, and that of `0x0C`.
 
 ## Activation
 
