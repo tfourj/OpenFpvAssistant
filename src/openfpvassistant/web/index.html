@@ -39,6 +39,9 @@
     position: absolute; right: 0; top: calc(100% + 6px); z-index: 1; padding: 6px; white-space: nowrap;
     background: var(--panel); border: 1px solid var(--line); border-radius: 4px;
   }
+  .menu > div button { display: block; width: 100%; padding-left: 30px; text-align: left; position: relative; }
+  .menu [aria-pressed="true"]::before { content: "✓"; position: absolute; left: 10px; color: var(--accent); }
+  .menu hr { margin: 6px 0; border: 0; border-top: 1px solid var(--line); }
   main { padding-top: 14px; padding-bottom: 48px; }
   .head { display: flex; align-items: center; gap: 12px; min-height: 36px; margin-bottom: 14px; }
   h1, h2 { margin: 0; font-size: 15px; font-weight: 400; color: var(--muted); text-transform: uppercase; }
@@ -118,7 +121,8 @@
   @media (max-width: 560px) {
     .bar, main { padding-left: 16px; padding-right: 16px; }
     .brand { font-size: 14px; }
-    .bar .tools button { padding: 6px 8px; }
+    .bar > div { flex-wrap: wrap; }
+    .bar .tools { margin-left: auto; }
     dialog { padding: 44px 24px 28px; }
   }
 </style>
@@ -130,7 +134,7 @@
     <button id="show-logs" aria-expanded="false" aria-controls="logs">Logs</button>
     <div class="menu">
       <button id="account" hidden></button>
-      <div id="account-menu" hidden><button id="account-action" class="plain"></button></div>
+      <div id="account-menu" hidden></div>
     </div>
   </div>
 </div></div>
@@ -342,7 +346,7 @@ async function openActivation(device) {
 function confirmActivation(device, found, current) {
   const list = make("dl");
   const rows = [["Serial number", `ends in ${found.serial_end}`], ["Firmware", found.package ?? "Not reported"],
-    ["DJI account", found.source === "app" ? "Signed in here" : "From DJI Assistant 2"]];
+    ["DJI account", accountNames[found.source]]];
   for (const [label, value] of rows) {
     list.append(make("div", {}, make("dt", { textContent: label }), make("dd", { textContent: value })));
   }
@@ -447,24 +451,45 @@ function showJob(job) {
   }
 }
 
-function showAccount({ source }) {
+const accountNames = { app: "Signed in here", assistant: "From DJI Assistant 2" };
+
+function showAccount({ source, available = [] }) {
   accountSource = source;
-  const labels = { app: "Signed in ▾", assistant: "DJI Assistant 2 account ▾" };
   $("account").hidden = false;
-  $("account").textContent = labels[source] ?? "Sign in";
-  $("account-menu").hidden = true;
-  $("account-action").textContent = source === "app" ? "Sign out" : "Use another account";
-  $("account-action").onclick = source === "app" ? signOut : () => openSignIn();
-  $("account").onclick = source ? () => $("account-menu").hidden = !$("account-menu").hidden : () => openSignIn();
+  const labels = { app: "Signed in ▾", assistant: "DJI Assistant 2 ▾" };
+  $("account").textContent = labels[source] ?? (available.length ? "Choose account ▾" : "Sign in");
+  $("account").onclick = available.length ? () => showMenu($("account-menu").hidden) : () => openSignIn();
+  const items = available.map(name => {
+    const button = make("button", { className: "plain", textContent: accountNames[name] });
+    button.setAttribute("aria-pressed", name === source);
+    button.onclick = () => changeAccount(`use/${name}`);
+    return button;
+  });
+  const signedIn = available.includes("app");
+  const other = signedIn ? "Sign in to another account" : "Sign in here";
+  items.push(make("hr"), make("button", { className: "plain", textContent: other, onclick: () => openSignIn() }));
+  if (signedIn) {
+    const button = make("button", { className: "plain", textContent: "Sign out" });
+    button.onclick = () => changeAccount("sign-out");
+    items.push(button);
+  }
+  $("account-menu").replaceChildren(...items);
+  showMenu(false);
 }
 
-async function signOut() {
-  try { showAccount(await api("account/sign-out", "POST")); }
+function showMenu(open) {
+  $("account-menu").hidden = !open;
+  $("account").setAttribute("aria-expanded", open);
+}
+
+async function changeAccount(path) {
+  $("account-menu").querySelector(".error")?.remove();
+  try { showAccount(await api(`account/${path}`, "POST")); }
   catch (error) { $("account-menu").append(problem(error)); }
 }
 
 function openSignIn(then) {
-  $("account-menu").hidden = true;
+  showMenu(false);
   $("sign-in-form").replaceChildren(signInForm(then));
   $("sign-in").showModal();
   $("sign-in").querySelector("input").focus();
@@ -597,10 +622,10 @@ $("sign-in-close").onclick = () => $("sign-in").close();
 // Nothing typed stays behind in a closed dialog.
 $("sign-in").onclose = () => $("sign-in").open || $("sign-in-form").replaceChildren();
 document.addEventListener("click", event => {
-  if (!event.target.closest(".menu")) $("account-menu").hidden = true;
+  if (!event.target.closest(".menu")) showMenu(false);
 });
 document.addEventListener("keydown", event => {
-  if (event.key === "Escape") $("account-menu").hidden = true;
+  if (event.key === "Escape") showMenu(false);
 });
 api("account").then(showAccount, () => showAccount({ source: null }));
 loadDevice();

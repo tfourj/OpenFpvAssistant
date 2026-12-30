@@ -78,9 +78,9 @@ Close DJI Assistant 2 before connecting a device, since only one app can use the
 nothing, the app resets its USB link once. Downloads go to `~/Downloads`, and a module is kept only when its size and
 MD5 match DJI's config.
 
-Signing in sends the email and password once to DJI's account server. Only the user ID is saved. Without a sign in here,
-the app uses the account from DJI Assistant 2. If DJI asks for a captcha, solve it in
-the app window. It comes from DJI and Google, and only Google's kind is supported.
+Signing in sends the email and password once to DJI's account server. Only the user ID is saved. Without a sign in
+here, the app uses the account from DJI Assistant 2. With both, choose one from the account menu in the app window. If
+DJI asks for a captcha, solve it in the app window. It comes from DJI and Google, and only Google's kind is supported.
 
 **Logs** in the app window lists USB messages, requests and errors since the app was started. They are kept in memory
 only and leave out passwords, serial numbers, user IDs and keys, so they can be added to a bug report.

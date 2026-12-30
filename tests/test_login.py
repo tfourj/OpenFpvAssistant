@@ -203,3 +203,36 @@ def test_no_account_anywhere(monkeypatch, tmp_path):
     monkeypatch.setattr(account, "SETTINGS", str(tmp_path / "missing"))
     with pytest.raises(AccountError, match="sign in first"):
         account.current_user_id()
+
+
+def test_choosing_between_accounts(dji, monkeypatch):
+    monkeypatch.setattr(account, "read_user_id", lambda service: "777")
+    dji()
+    account.sign_in("a@example.com", "x")
+    assert account.available() == ["app", "assistant"]
+    account.use("assistant")
+    assert account.current_user_id() == ("777", "assistant")
+    account.use("app")
+    assert account.current_user_id() == ("1234567890123456789", "app")
+    account.use("assistant")
+    account.sign_in("a@example.com", "x")
+    assert account.current_user_id()[1] == "app"
+
+
+def test_a_chosen_account_is_never_replaced(dji, monkeypatch):
+    monkeypatch.setattr(account, "read_user_id", lambda service: "777")
+    dji()
+    account.sign_in("a@example.com", "x")
+    account.use("assistant")
+
+    def signed_out(service):
+        raise AccountError("not signed in")
+
+    monkeypatch.setattr(account, "read_user_id", signed_out)
+    with pytest.raises(AccountError):
+        account.current_user_id()
+    assert account.available() == ["app"]
+    with pytest.raises(AccountError, match="not signed in"):
+        account.use("assistant")
+    account.use("app")
+    assert account.current_user_id()[1] == "app"

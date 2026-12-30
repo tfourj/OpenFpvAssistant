@@ -47,11 +47,21 @@ class App:
     def account(self):
         """Say whether a user ID is available and where it came from, without the ID itself."""
         if self.demo:
-            return {"source": "app" if self._demo_signed_in else None}
+            sources = ["app"] if self._demo_signed_in else []
+            return {"source": sources[0] if sources else None, "available": sources}
         try:
-            return {"source": account.current_user_id(self.service)[1]}
+            source = account.current_user_id(self.service)[1]
         except (account.AccountError, signing.SigningError):
-            return {"source": None}
+            source = None
+        return {"source": source, "available": account.available(self.service)}
+
+    def use_account(self, source):
+        if not self.demo:
+            account.use(source, self.service)
+        with self._lock:
+            # The goggles were checked for the other account.
+            self._found = None
+        return self.account()
 
     def sign_in(self, values):
         name, password, solved = values.get("account"), values.get("password"), values.get("captcha")
@@ -258,6 +268,7 @@ def make_server(app, port=0):
                 r"/api/firmware/([a-z0-9_-]+)/download/([0-9.]+)": app.start_download,
                 r"/api/account/sign-in": lambda: app.sign_in(self._body()),
                 r"/api/account/sign-out": app.sign_out,
+                r"/api/account/use/(app|assistant)": app.use_account,
                 r"/api/activation/check": app.check_activation,
                 r"/api/activation/start": lambda: app.start_activation(self._body()),
             })

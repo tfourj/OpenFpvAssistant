@@ -85,14 +85,33 @@ def saved_user_id():
 
 
 def current_user_id(service=None):
-    """Return (user ID, source), where a sign in here comes before Assistant's."""
-    if user_id := saved_user_id():
-        log.hide(user_id)
-        return user_id, "app"
-    user_id = read_user_id(service)
+    """Return (user ID, source). A sign in here is used first, unless Assistant's account was chosen."""
+    user_id, source = saved_user_id(), "app"
+    if not user_id or _load().get("use") == "assistant":
+        # Never the other account instead, since an activation links goggles to it.
+        user_id, source = read_user_id(service), "assistant"
     log.hide(user_id)
-    return user_id, "assistant"
+    return user_id, source
 
+
+def available(service=None):
+    """Return the sources that have an account."""
+    sources = ["app"] if saved_user_id() else []
+    with contextlib.suppress(AccountError, signing.SigningError):
+        read_user_id(service)
+        sources.append("assistant")
+    return sources
+
+
+def use(source, service=None):
+    """Choose between the account signed in here and the one from Assistant."""
+    if source not in available(service):
+        raise AccountError("that account is not signed in")
+    values = _load()
+    values.pop("use", None)
+    if source == "assistant":
+        values["use"] = source
+    _save(values)
 
 def decrypt_setting(key, text):
     """Assistant adds a last block that starts with the number of bytes to drop."""
