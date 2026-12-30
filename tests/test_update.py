@@ -163,6 +163,36 @@ def test_blocks_that_never_arrive(goggles, package):
     assert max(numbers) == 100 + simulator.WINDOW - 1
 
 
+def test_small_files_without_reports(goggles, package, folder):
+    goggles.reports_small_files = False
+    install(goggles, package)
+    assert commands(goggles) == [0x07, 0x08, *FILES, 0x0A, 0x41, 0x0B]
+    assert goggles.update_files == {file.name: (folder / file.name).read_bytes() for file in package.files}
+
+
+def test_lost_block_without_reports(goggles, package):
+    goggles.reports_small_files = False
+    lost = []
+
+    def lose(number):
+        lost.append(number)
+        return len(lost) == 1
+
+    goggles.lose = lose
+    install(goggles, package)
+    assert commands(goggles)[2:6] == [(0x2A, 1), (0x2A, 3)] * 2
+    assert goggles.restarted
+
+
+def test_file_that_never_arrives_without_reports(goggles, package):
+    goggles.reports_small_files = False
+    goggles.lose = lambda number: number == 0
+    with pytest.raises(UpdateError, match="did not arrive whole.*nothing was installed") as e:
+        install(goggles, package)
+    assert not e.value.started
+    assert commands(goggles) == [0x07, 0x08, *[(0x2A, 1), (0x2A, 3)] * update.SEND_TRIES]
+
+
 def test_late_report_about_another_file(goggles, package, monkeypatch):
     start = goggles._start_file
 

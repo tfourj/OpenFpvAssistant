@@ -22,6 +22,7 @@ START_FILE, END_FILE, BLOCK = 1, 3, 4
 # The action and the block number come before the data.
 MAX_BLOCK = MAX_LENGTH - OVERHEAD - 5
 READ_EVERY = 32
+SEND_TRIES = 3
 STOP_REPORTS = 4
 UPGRADING, FINISHED, REBOOTING = 3, 4, 6
 SUCCESS = (1, 25)
@@ -276,15 +277,24 @@ class Installer(Device):
 
     def _send_file(self, file, progress):
         what = f"the goggles did not take {file.name}"
-        reply = self._ask(TRANSFER, build_start(file.size, file.name), 5.0, what, tries=3)
-        block, window = parse_start(reply)
-        log.add("usb", f"sending {file.name}, {file.size} bytes in blocks of {block}, {window} at once")
-        with open(file.path, "rb") as f:
-            self._send_blocks(f, file, block, window, progress)
-        self._ask(TRANSFER, build_end(file.md5), 30.0, f"{file.name} did not arrive whole", tries=3)
+        for attempt in range(1, SEND_TRIES + 1):
+            reply = self._ask(TRANSFER, build_start(file.size, file.name), 5.0, what, tries=3)
+            block, window = parse_start(reply)
+            log.add("usb", f"sending {file.name}, {file.size} bytes in blocks of {block}, {window} at once")
+            with open(file.path, "rb") as f:
+                reported = self._send_blocks(f, file, block, window, progress)
+            try:
+                self._ask(TRANSFER, build_end(file.md5), 30.0, f"{file.name} did not arrive whole", tries=3)
+                break
+            except UpdateError:
+                # Without reports, this is the first sign of a lost block.
+                if reported or attempt == SEND_TRIES:
+                    raise
+        progress(file.size)
         log.add("usb", f"sent {file.name}")
 
     def _send_blocks(self, f, file, block, window, progress):
+        """Send all blocks. Return if the goggles reported that they arrived, which an N3 doesn't do for small files."""
         total = -(-file.size // block)
 
         def send(number):
@@ -297,6 +307,7 @@ class Installer(Device):
         # Blocks before arrived are stored, except for the gaps. following is the next one to send.
         arrived = following = sent = 0
         gaps = ()
+        reported = False
         changed = tried = time.monotonic()
         while arrived < total or gaps:
             # The goggles only have room for one window after the first missing block.
@@ -309,6 +320,7 @@ class Installer(Device):
             report = self._read_transfer(0.001 if following < end else 0.05, sent)
             now = time.monotonic()
             if report:
+                reported = True
                 if (report.newest + 1, report.gaps) != (arrived, gaps):
                     changed = tried = now
                     arrived, gaps = report.newest + 1, report.gaps
@@ -319,13 +331,17 @@ class Installer(Device):
             if now - changed > self._stall:
                 raise UpdateError(f"the goggles stopped taking {file.name}")
             if now - tried > self._stall / 10 and not gaps:
+                if not reported and following == total <= window:
+                    return False
                 # Nothing after the newest block is reported as missing, so those are sent again.
                 tried, following = now, arrived
+        return True
 
     def _send_block(self, number, data):
         # Not logged, since a version has hundreds of thousands of blocks.
         self._sequence = self._sequence % 0xFFFF + 1
-        packet = Packet(PC, self._module, self._sequence, 0, 0, TRANSFER, build_block(number, data))
+        # Assistant sets the same flag, but blocks that arrive get no reply.
+        packet = Packet(PC, self._module, self._sequence, NEEDS_REPLY, 0, TRANSFER, build_block(number, data))
         self._transport.write(packet.pack())
 
     def _read_transfer(self, timeout, sent):

@@ -63,6 +63,8 @@ class SimulatedGoggles:
         self.lose = lambda number: False
         self.blocks_left = None
         self.report_every = 0.1
+        # An N3 sent no reports for a file that fits into one window.
+        self.reports_small_files = b"zv300" not in board
         self._file = None
         self._next_report = 0.0
         self.restarted = False
@@ -173,6 +175,9 @@ class SimulatedGoggles:
         self._file = None
         return b"\0"
 
+    def _reports_file(self):
+        return self.reports_small_files or self._file.size > BLOCK_SIZE * WINDOW
+
     def _report_file(self):
         """Tell how far the file got, as real ones do ten times a second."""
         self._next_report = time.monotonic() + self.report_every
@@ -227,7 +232,7 @@ class SimulatedGoggles:
         return REFUSED
 
     def read(self, timeout):
-        if not self._replies and self._file:
+        if not self._replies and self._file and self._reports_file():
             wait = self._next_report - time.monotonic()
             if wait > timeout:
                 time.sleep(timeout)
