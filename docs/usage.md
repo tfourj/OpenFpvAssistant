@@ -39,13 +39,17 @@ Windows. It uses the one the device has. To use only one of them, choose it unde
 If you have DJI Assistant 2 installed, there is nothing to do. Otherwise, choose WinUSB for one interface of the device
 with [Zadig](https://zadig.akeo.ie/), interface 4 for the Goggles 3 and N3:
 
-1. Start Zadig and choose **Options > List All Devices**.
-2. Pick **BULK Interface (Interface 4)** in the list. Leave the other interfaces alone.
+1. Choose **Show steps** next to **USB driver** in **Settings**, then **Download Zadig** and **Open Zadig**.
+2. Pick **BULK Interface (Interface 4)** in the list. Leave the other interfaces alone. If it is not there, choose
+   **Options > List All Devices**.
 3. Choose **WinUSB** on the right of the arrow, then **Replace Driver** or **Install Driver**.
 4. Reconnect the device.
 
 To go back, open the interface in **Device Manager** under **Universal Serial Bus devices** and choose **Driver > Roll Back
 Driver**.
+
+The app gets Zadig from its [releases on GitHub](https://github.com/pbatard/libwdi/releases), looks for a newer one
+before it opens it, and only opens it if its signature is valid. It is saved in `zadig` in the [app's folder](#logs).
 
 ## What is sent to the device
 

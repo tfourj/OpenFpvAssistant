@@ -49,13 +49,13 @@ def find_newer(releases, beta=False, current=f"v{__version__}"):
     return newest if newest and (known is None or parse_tag(newest) > known) else None
 
 
-def check(beta=False):
-    """Ask GitHub. It only gets what every request has, such as the IP address."""
-    path = f"/repos/{REPO}/releases?per_page=100"
+def fetch(repo, timeout=TIMEOUT):
+    """Ask GitHub for the releases. It only gets what every request has, such as the IP address."""
+    path = f"/repos/{repo}/releases?per_page=100"
     log.add("web", f"GET {API}{path}")
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "OpenFpvAssistant"}
     try:
-        with urllib.request.urlopen(urllib.request.Request(API + path, headers=headers), timeout=TIMEOUT) as response:
+        with urllib.request.urlopen(urllib.request.Request(API + path, headers=headers), timeout=timeout) as response:
             raw = response.read(MAX_REPLY + 1)
     except urllib.error.HTTPError as e:
         e.close()
@@ -70,7 +70,11 @@ def check(beta=False):
         releases = None
     if not isinstance(releases, list):
         raise ReleaseError("GitHub sent an unknown reply")
-    return find_newer(releases, beta)
+    return releases
+
+
+def check(beta=False):
+    return find_newer(fetch(REPO), beta)
 
 
 def page(tag):

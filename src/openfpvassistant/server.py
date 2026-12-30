@@ -19,7 +19,7 @@ from importlib import resources
 
 from . import __version__, about, account, activation, assistant, connected, firmware, known, log, login
 from . import releases as app_releases
-from . import signing, simulator, update, windriver
+from . import signing, simulator, update, windriver, zadig
 from .activator import Activator, BlockReader
 from .cache import Cache, files_size
 from .device import MODULES, NO_PACKAGE, Device, DeviceError, use_connected
@@ -30,7 +30,7 @@ from .transport import TransportError, list_connected, usb_access
 EXPECTED = (
     firmware.FirmwareError, signing.SigningError, account.AccountError, login.LoginError,
     DeviceError, TransportError, update.UpdateError, assistant.AssistantError,
-    app_releases.ReleaseError, OSError,
+    app_releases.ReleaseError, zadig.ZadigError, OSError,
 )
 DEMO_PORTS = [{"name": "demo", "kind": "usb", "product": 0x1020}]
 MAX_BODY = 16 * 1024
@@ -48,10 +48,6 @@ POLLED = (
 )
 
 
-# Chooses WinUSB for a device.
-ZADIG = "https://zadig.akeo.ie/"
-
-
 class Stopped(Exception):
     """The user cancelled a download."""
 
@@ -65,6 +61,7 @@ class App:
         self._settings = Settings(settings_file, app_releases.is_beta(f"v{__version__}"))
         windriver.choose(self._settings.get()["driver"])
         self._usb = threading.Lock()
+        self._zadig = threading.Lock()
         self._lock = threading.Lock()
         self._queue = []
         self._working = False
@@ -299,6 +296,7 @@ class App:
             "firmware": sum(map(files_size, versions.values())), "versions": len(versions),
             "assistant": files_size(os.path.join(saved, os.path.basename(name)) for name in assistant.FILES),
             "cache": self._cache.size(), "logs": files_size(log.files()),
+            "zadig": files_size(zadig.files()),
             "free": shutil.disk_usage(parent).free, "folder": self.folder,
             "show": FILE_MANAGERS.get(sys.platform, OTHER_FILE_MANAGER)[1],
         }
@@ -306,6 +304,9 @@ class App:
     def clear_storage(self, kind):
         if kind == "cache":
             self._cache.clear()
+        elif kind == "zadig":
+            with self._zadig:
+                zadig.remove()
         else:
             log.remove_files()
         return self.storage()
@@ -327,8 +328,20 @@ class App:
         windriver.choose(name)
         return self.usb_access()
 
+    def zadig(self):
+        return {"saved": zadig.saved()}
+
+    def check_zadig(self):
+        return {"newer": zadig.check()}
+
+    def download_zadig(self):
+        with self._zadig:
+            zadig.download()
+        return self.zadig()
+
     def open_zadig(self):
-        _open_outside(ZADIG)
+        with self._zadig:
+            zadig.open_saved()
         return {}
 
     def skip_release(self, tag):
@@ -670,6 +683,7 @@ def make_server(app, port=0):
                 r"/api/logs/([0-9]{1,15})": lambda after: {"entries": log.entries(int(after)), "file": log.saved_to()},
                 r"/api/settings": app.settings,
                 r"/api/storage": app.storage,
+                r"/api/zadig": app.zadig,
                 r"/api/release": app.check_release,
                 r"/api/assistant": app.files,
                 r"/api/account": app.account,
@@ -696,8 +710,10 @@ def make_server(app, port=0):
                 r"/api/device/choose": lambda: app.choose_device(self._body()),
                 r"/api/settings/(find|choose|updates|beta)/(on|off)": app.set_option,
                 r"/api/settings/driver/(auto|winusb|dji)": app.choose_driver,
-                r"/api/driver/zadig": app.open_zadig,
-                r"/api/storage/clear/(cache|logs)": app.clear_storage,
+                r"/api/zadig/check": app.check_zadig,
+                r"/api/zadig/download": app.download_zadig,
+                r"/api/zadig/open": app.open_zadig,
+                r"/api/storage/clear/(cache|logs|zadig)": app.clear_storage,
                 r"/api/storage/show": app.show_firmware_folder,
                 r"/api/release/skip/(v[0-9a-z.-]+)": app.skip_release,
                 r"/api/release/open/(v[0-9a-z.-]+)": app.open_release,
