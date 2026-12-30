@@ -15,6 +15,7 @@ from .transport import TransportError
 
 ANY = Address(0x1F)
 SYSTEM = Address(0x1C, 5)
+AIR_UNIT = Address(8, 2)
 ACTIVATION = Address(0x1C, 4)
 PACKAGE = Address(0x0F, 2)
 PC = Address(0x0A, 1)
@@ -26,6 +27,7 @@ REFUSED = b"\xe0"
 BATTERY_LOW = b"\xcc"
 STARTED = b"\6"
 NO_CONFIG = b"\xcf"
+SIMPLE_STARTED = b"\xf7"
 BLOCK_SIZE = 900
 WINDOW = 64
 
@@ -48,6 +50,9 @@ class SimulatedGoggles:
         self.activated = activated
         self.serial = serial
         self.board = board
+        self.is_air_unit = board.startswith(b"za530")
+        self._updater = AIR_UNIT if self.is_air_unit else SYSTEM
+        self._activation = AIR_UNIT if self.is_air_unit else ACTIVATION
         self.received = []
         self._decoder = Decoder()
         self._replies = []
@@ -63,6 +68,10 @@ class SimulatedGoggles:
         self.update_state = "idle"
         self.update_size = 0
         self.update_files = {}
+        # The simple way sends no config, so the version an Air Unit has after the update is set here.
+        self.simple_data = bytearray()
+        self.simple_newest = -1
+        self.simple_version = None
         # Tells for every arriving block if it gets lost, and after how many the cable is pulled.
         self.lose = lambda number: False
         self.blocks_left = None
@@ -93,6 +102,9 @@ class SimulatedGoggles:
             if (packet.command_set, packet.command, packet.payload[:1]) == (0, 0x2A, b"\4"):
                 self._store(packet.payload)
                 continue
+            if self.is_air_unit and (packet.command_set, packet.command) == (0, 0x09):
+                self._store_simple(packet)
+                continue
             payload, pushes = self._answer(packet), []
             if packet.command == 0x32 and payload == b"\0" and packet.payload[0] == activation.USER_INFO:
                 pushes = self._blocks.values()
@@ -110,18 +122,20 @@ class SimulatedGoggles:
 
     def _answer(self, packet):
         command = (packet.command_set, packet.command)
-        if command == (0, 0x01) and packet.receiver in (ANY, SYSTEM):
+        if command == (0, 0x01) and packet.receiver in (ANY, self._updater):
             # Like the real ones, only the system module knows its version.
-            version = self.version if packet.receiver == SYSTEM else 0
+            version = self.version if packet.receiver == self._updater else 0
             head = b"\0\x12" + self.board.ljust(16, b"\0")
             return head + struct.pack("<IIIB", version, version, 0xC0000001, 0)
         if command == (0, 0x4F) and packet.receiver == PACKAGE and packet.payload == b"\4" + b"\0" * 4 + b"\xff" * 4:
             return (b"\0" + struct.pack("<II", 4, 0) + bytes([0, 7, 0, 1])).ljust(129, b"\0")
-        if command == (0, 0x4F) and packet.receiver == SYSTEM and packet.payload[:1] == b"\1":
+        if command == (0, 0x4F) and packet.receiver == self._updater and packet.payload[:1] == b"\1":
             return self._answer_config(*struct.unpack("<II", packet.payload[1:]))
-        if command == (0, 0x32) and packet.receiver == ACTIVATION and packet.payload:
+        if command == (0, 0x32) and packet.receiver == self._activation and packet.payload:
             return self._answer_activation(packet.payload)
-        if packet.command_set == 0 and packet.receiver == SYSTEM and packet.payload:
+        if packet.command_set == 0 and packet.receiver == self._updater and packet.payload:
+            if self.is_air_unit and packet.command != 0x41:
+                return self._answer_simple_update(packet.command, packet.payload)
             return self._answer_update(packet.command, packet.payload)
         return REFUSED
 
@@ -163,6 +177,54 @@ class SimulatedGoggles:
             return b"\0"
         return REFUSED
 
+    def _answer_simple_update(self, command, payload):
+        """Like the updater of the Goggles 3 with one module, in mode 0."""
+        if command == 0x83 and payload == b"\0\0" and self.update_state != "installing":
+            if self.battery_low:
+                return BATTERY_LOW
+            self.update_state = "entered"
+            return b"\0\6\0"
+        if command == 0x84 and len(payload) == 12 and self.update_state == "entered":
+            self.update_size, chosen, package_type = struct.unpack_from("<QHB", payload, 1)
+            if (chosen, package_type) != (4, 0):
+                return REFUSED
+            self.update_state, self.simple_data, self.simple_newest = "waiting", bytearray(), -1
+            return b"\0"
+        if command == 0x0A and self.update_state == "waiting":
+            if payload != b"\0" + hashlib.md5(self.simple_data).digest():
+                return REFUSED
+            self.update_state, self.reporting = "installing", True
+            if self.simple_version is not None:
+                self.version = self.simple_version
+            return SIMPLE_STARTED
+        return REFUSED
+
+    def _store_simple(self, packet):
+        """Keep a block if it follows the newest one. Others are answered with the newest one."""
+        if self.blocks_left == 0:
+            raise TransportError("USB write failed: no such device")
+        if self.blocks_left is not None:
+            self.blocks_left -= 1
+        number, size = struct.unpack_from("<IH", packet.payload, 1)
+        if self.lose(number) or self.update_state != "waiting":
+            return
+        code = 0
+        if number == self.simple_newest and not packet.flags & 0x60:
+            return
+        if len(packet.payload) != size + 7:
+            code = 0xED
+        elif number != self.simple_newest + 1:
+            code = 0xF0
+        elif len(self.simple_data) >= self.update_size and size:
+            code = 0xF1
+        else:
+            self.simple_data += packet.payload[7:]
+            self.simple_newest = number
+        if code or packet.flags & 0x60:
+            reply = struct.pack("<Bi", code, self.simple_newest)
+            sequence = packet.sequence
+            self._replies.append(Packet(packet.receiver, packet.sender, sequence, IS_REPLY, 0, 0x09, reply).pack())
+
     def _start_file(self, payload):
         size, length = struct.unpack_from("<IB", payload, 1)
         name, option = payload[6:6 + length], payload[6 + length:]
@@ -203,12 +265,12 @@ class SimulatedGoggles:
         stage, value = self.update_plan.pop(0) if len(self.update_plan) > 1 else self.update_plan[0]
         failed = stage == 4 and value != 1
         percent = 100 if stage == 4 else value
-        payload = bytes([stage, value, 1, SYSTEM.pack(), 1, 0, 0, 0, 0, 0x37 if failed else 1, percent])
-        if stage == 4 and not failed:
+        payload = bytes([stage, value, 1, self._updater.pack(), 1, 0, 0, 0, 0, 0x37 if failed else 1, percent])
+        if stage == 4 and not failed and not self.is_air_unit:
             self.version = self._packed_version()
             self.config = next(data for name, data in self.update_files.items() if name.endswith(".cfg.sig"))
         self._pushes += 1
-        self._replies.append(Packet(SYSTEM, PC, self._pushes, 0, 0, 0x42, payload).pack())
+        self._replies.append(Packet(self._updater, PC, self._pushes, 0, 0, 0x42, payload).pack())
 
     def _packed_version(self):
         """Take the new version from the file name of the goggles' own module."""
@@ -327,6 +389,16 @@ class SimulatedServer:
         return json.dumps({"status": 200, "message": message}).encode()
 
 
+AIR_UNIT_FILES = {"za530_0802_v10.00.18.08_20261216.ar1.pro.fw.sig": b"demo system" * 20_000}
+
+
+def make_module(name, data):
+    """Return the config entry of a module file."""
+    part, version = name.split("_")[1:3]
+    md5 = hashlib.md5(data).hexdigest()
+    return f'<module id="{part}" version="{version[1:]}" size="{len(data)}" md5="{md5}">{name}</module>'
+
+
 def make_config(product, version, rollback=0, modules=""):
     """Return a made-up config, laid out like DJI's signed ones."""
     release = f'<release version="{version}" antirollback="{rollback}">{modules}</release>'
@@ -339,7 +411,7 @@ def make_config(product, version, rollback=0, modules=""):
 
 def write_version(folder, product="zv902", rollback=0):
     """Write a made-up firmware version, laid out like a downloaded one."""
-    files = {
+    files = AIR_UNIT_FILES if product == "za530" else {
         f"{product}_2805_v10.00.69.07_20261217.pro.fw.sig": b"demo system" * 20_000,
         f"{product}_1403_v48.00.00.84_20260114.pro.fw.sig": b"demo" * 100,
     }
@@ -347,8 +419,6 @@ def write_version(folder, product="zv902", rollback=0):
     for name, data in files.items():
         with open(os.path.join(folder, name), "wb") as f:
             f.write(data)
-        part, version = name.split("_")[1:3]
-        md5 = hashlib.md5(data).hexdigest()
-        modules += f'<module id="{part}" version="{version[1:]}" size="{len(data)}" md5="{md5}">{name}</module>'
+        modules += make_module(name, data)
     with open(os.path.join(folder, f"{product}.cfg.sig"), "wb") as f:
         f.write(make_config(product, "01.00.1700", rollback, modules))

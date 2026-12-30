@@ -14,7 +14,7 @@ from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 
-from . import account, connected, firmware, log, login, signing, simulator, update
+from . import account, activation, connected, firmware, log, login, signing, simulator, update
 from .activator import Activator, BlockReader
 from .device import MODULES, NO_PACKAGE, Device, DeviceError, use_connected
 from .simulator import SimulatedGoggles, SimulatedServer
@@ -55,7 +55,9 @@ class App:
         self._answered = threading.Event()
         self._demo_signed_in = False
         self._demo_goggles = SimulatedGoggles(activated=False, board=b"zv300 gl Ver.A")
-        self._demo_goggles.config = simulator.make_config("zv300", "01.00.0900")
+        self._demo_goggles.version = 0x0A003B29
+        module = simulator.make_module("zv300_2805_v10.00.59.41_20260325.ar0.pro.fw.sig", b"demo")
+        self._demo_goggles.config = simulator.make_config("zv300", "01.00.0900", modules=module)
 
     def device(self):
         with self._usb:
@@ -67,7 +69,8 @@ class App:
         updates = bool(info and info.serial) and (self.demo or info.product in update.REAL_PRODUCTS)
         tried = self.demo or bool(info and info.product in update.TRIED_PRODUCTS)
         device = asdict(info) | {"release": release} if info else None
-        return {"device": device, "demo": self.demo, "updates": updates, "tried": tried}
+        activates = bool(info and info.product in activation.PRODUCT_TYPES)
+        return {"device": device, "demo": self.demo, "updates": updates, "tried": tried, "activates": activates}
 
     def account(self):
         """Say whether a user ID is available and where it came from, without the ID itself."""
@@ -257,7 +260,7 @@ class App:
         """Download a version if needed and send it to the goggles, then wait for confirm_installation."""
         product, version, serial = (values.get(name) for name in ("product", "version", "serial"))
         if not all(isinstance(value, str) and value for value in (product, version, serial)):
-            raise update.UpdateError("choose the goggles and a version first")
+            raise update.UpdateError("choose a device and a version first")
         firmware.check_product(product)
         firmware.check_version(version)
         if not self.demo and product not in update.REAL_PRODUCTS:
@@ -344,7 +347,7 @@ class App:
             result["error"] = str(e)
         finally:
             failed = "error" in result
-            log.add("error" if failed else "app", result.get("error", "the goggles report the update is done"))
+            log.add("error" if failed else "app", result.get("error", "the device reports the update is done"))
             with self._lock:
                 started = self._install["phase"] == "install"
                 self._install = result | {"product": product, "version": version, "started": started}

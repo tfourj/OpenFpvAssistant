@@ -280,10 +280,16 @@
     <path d="M30 34v-5h32v5M27 44h10M55 44h10" stroke-linecap="round"/>
   </svg>
 </template>
+<template id="air-unit">
+  <svg viewBox="0 0 92 92" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round" aria-hidden="true">
+    <path d="M46 24l24 11v24L46 70 22 59V35Z"/>
+    <path d="M22 35l24 11 24-11M46 46v24M30 47v9M37 50v9" stroke-linecap="round"/>
+  </svg>
+</template>
 <script>
 const token = location.hash.slice(1);
 const $ = id => document.getElementById(id);
-const names = { zv902: "DJI Goggles 3", zv300: "DJI Goggles N3" };
+const names = { zv902: "DJI Goggles 3", zv300: "DJI Goggles N3", za530: "DJI O4 Air Unit" };
 let product = null;
 // The goggles whose page is open, and those to go back to from the firmware browser.
 let shown = null;
@@ -348,7 +354,7 @@ const iconButton = (name, text, className = "") =>
 
 function card(id, state, open) {
   const button = make("button", { className: "card" },
-    $("goggles").content.cloneNode(true),
+    $(id === "za530" ? "air-unit" : "goggles").content.cloneNode(true),
     make("span", { textContent: names[id] ?? id }));
   if (state) button.append(make("small", { textContent: state }));
   button.onclick = open;
@@ -359,8 +365,8 @@ async function loadDevice() {
   $("refresh").disabled = true;
   connected = null;
   try {
-    const { device, demo, updates, tried } = await during("Looking for goggles", api("device"));
-    connected = device && { ...device, updates, tried };
+    const { device, demo, updates, tried, activates } = await during("Looking for a device", api("device"));
+    connected = device && { ...device, updates, tried, activates };
     if (device) {
       const state = [demo && "Demo", device.activated === false && "Not activated"].filter(Boolean).join(" · ");
       $("devices").replaceChildren(card(device.product, state, () => openProduct(device.product, connected)));
@@ -393,7 +399,7 @@ function openProduct(id, device = null, from = null) {
   $("back").focus();
   loadFirmware(id, device);
   // Closing the dialog once is enough, the button in the details opens it again.
-  if (device?.activated === false && !closedActivations.has(device.serial)) openActivation(device);
+  if (device?.activates && device.activated === false && !closedActivations.has(device.serial)) openActivation(device);
 }
 
 function goBack() {
@@ -412,7 +418,7 @@ function showDetails(device) {
   const release = make("dd", { textContent: device.release ?? (device.firmware ? "Checking…" : "Unknown") });
   $("details").replaceChildren(deviceDetails(device, release));
   if (!device.release && device.firmware) showRelease(device, release);
-  if (device.activated !== false) return;
+  if (!device.activates || device.activated !== false) return;
   const button = make("button", { className: "main", textContent: "Activate" });
   button.onclick = () => openActivation(device);
   $("details").append(button);
@@ -563,7 +569,7 @@ async function followActivation(device, job, current) {
   }
 }
 
-const updateWarning = "A failed installation can leave the goggles unusable, and going back to the old version may not"
+const updateWarning = "A failed installation can leave the device unusable, and going back to the old version may not"
   + " be possible.";
 let updateLocked = false;
 let updateTurn = 0;
@@ -584,7 +590,7 @@ function openUpdate(device, version) {
   for (const [label, value] of rows) {
     list.append(make("div", {}, make("dt", { textContent: label }), make("dd", { textContent: value })));
   }
-  const button = mainButton("Send to goggles", async () => {
+  const button = mainButton("Send to device", async () => {
     button.disabled = true;
     const values = { product: device.product, version, serial: device.serial };
     try { followUpdate(await api("update/start", "POST", values)); }
@@ -628,11 +634,11 @@ async function followUpdate(job) {
     cancel.autofocus = true;
     showUpdate(`Install ${job.version}?`, true, line("All files arrived. Nothing is installed yet."),
       ...(job.warning ? [line(job.warning)] : []), line(updateWarning),
-      line("The goggles restart during the installation. Keep them on and connected."),
+      line("The device restarts during the installation. Keep it on and connected."),
       updateButton("Install", "install", { id: job.id }, "main"), cancel);
     cancel.focus();
   } else if (job.state === "done") {
-    showUpdate("Updated", false, line("The goggles report that the update is done."),
+    showUpdate("Updated", false, line("The device reports that the update is done."),
       mainButton("Done", () => $("update").close()));
     showUpdatedGoggles();
   } else if (job.state === "failed") {
@@ -656,7 +662,7 @@ function showUpdateProgress(job) {
   bar.setAttribute("aria-label", title);
   setProgress(bar, job.percent);
   const content = [make("p", { className: "step", textContent: text }), bar];
-  if (installing) content.push(line("Keep the goggles on and connected, even if they restart."));
+  if (installing) content.push(line("Keep the device on and connected, even if it restarts."));
   else content.push(updateButton("Cancel", "cancel"));
   showUpdate(title, true, ...content);
 }

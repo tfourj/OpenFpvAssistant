@@ -57,8 +57,8 @@ All in command set 0. Replies start with a result byte, 0 means success.
 | `0x01` | `GetDeviceVersion` | Yes |
 | `0x07` | `DoEnterUpgradeMode2` | |
 | `0x08` | `DoUpgradePrepare2` | |
-| `0x09` | `DoUpgradeDataTransmission` | |
-| `0x0A` | `DoUpgradeVerify` | |
+| `0x09` | `DoUpgradeDataTransmission` | Update, O4 Air Unit |
+| `0x0A` | `DoUpgradeVerify` | Update, O4 Air Unit |
 | `0x0B` | `DoDeviceReboot` | |
 | `0x0C` | `GetDeviceStatus` | |
 | `0x32` | Activation, the first payload byte picks the action | Status only |
@@ -117,7 +117,7 @@ The updater is module `0x1C`:5.
 The seconds to wait are at 3 in the reply to `0x83` and at 1 in the one to `0x84`, 8 bytes each. `0xCC` means that the
 battery is too low.
 
-`0x07`, `0x08` and `0x0A` are the older versions and do not work for this. On a Goggles 3, `0x07` always starts an
+`0x07`, `0x08` and `0x0A` are the older versions and do not work for goggles. On a Goggles 3, `0x07` always starts an
 internal update, mode 0. `0x0A` then checks the MD5 of an internal package that does not exist here, and answers `0x01`
 for that and most other errors. An N3 took all files of 01.00.0900 and then answered `0x0A` with `0x01`.
 
@@ -194,9 +194,36 @@ it outside update mode, which does not matter for updates, since the N3 does not
 
 Assistant uses the same update method for the Goggles 3 and N3. The device checks DJI's signatures itself.
 
-`update` accepts a Goggles 3, a Goggles N3 or pretend goggles. The pretend ones follow these notes and so cannot prove them right. The
+`update` accepts a Goggles 3, a Goggles N3, an O4 Air Unit or pretend goggles. The pretend ones follow these notes and so cannot prove them right. The
 goggles' side was read from a Goggles 3. What an N3 did is in the text above. The layout of
 `0x0C` is not known, so it is not sent.
+
+### O4 Air Unit
+
+Not tried yet. The steps are from [E3T Flasher](https://e3tfw.aquamc.cc/), a web page that updates these devices. The
+receiving side was compared with the Goggles 3 updater, since an Air Unit's own was not available.
+
+The product is `za530`, and its only module is `0802`, which is also the updater, `0x08`:2. The module is sent alone,
+without the config:
+
+| Step | Command | Payload |
+|---|---|---|
+| Enter | `0x83` | `00 00`. Bit 2 of the flags in the reply has to be set |
+| Prepare | `0x84` | 1, size of the module (8 bytes), 4 (2 bytes), 0 |
+| Send | `0x09` | 0, block number (4 bytes, from 0), length (2 bytes), up to 1000 bytes |
+| Start | `0x0A` | 0, MD5 of the module. `0xF7` means that the update runs |
+
+Only blocks that ask for a reply get one. It has the newest block that arrived at 1 (4 bytes). A block that does not
+follow the newest one is always answered, with `0xF0`, and thrown away. This app asks for a reply after every 32 blocks
+and goes on after the block in it.
+
+Since no config is sent, the one the device keeps may be outdated. This app shows its release only if the module version
+in it is the installed one.
+
+`0x0A` passes the MD5 on to the same code as `0x85`. An Air Unit may restart before it reports the end. If it sends no
+report for 30 seconds after that, this app compares its version with the one that was sent.
+
+Which module of an Air Unit knows its serial number is not known. Without one, this app does not update it.
 
 ### Restarts and failures
 

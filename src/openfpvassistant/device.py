@@ -29,7 +29,9 @@ class Modules:
 
 # The module that answers first may know neither, so each product lists who to ask.
 GOGGLES = Modules(firmware=Address(0x1C, 5), activation=Address(0x1C, 4), package=Address(0x0F, 2))
-MODULES = {"zv902": GOGGLES, "zv300": GOGGLES}
+# Assistant asks this module for the version. Which one knows the activation status is not known.
+AIR_UNIT = Modules(firmware=Address(8, 2), activation=Address(8, 2), package=Address(8, 2))
+MODULES = {"zv902": GOGGLES, "zv300": GOGGLES, "za530": AIR_UNIT}
 
 
 class DeviceError(Exception):
@@ -183,10 +185,12 @@ class Device:
             loader, version = parse_version(self.request(ReadCommand.VERSION, modules.firmware)[1])[1:]
         except DeviceError:
             loader = version = None
-        try:
-            activated, serial = parse_activation(self.request(ReadCommand.ACTIVATION, modules.activation)[1])
-        except DeviceError:
-            activated = serial = None
+        activated = serial = None
+        # The module that answered first is only asked if the listed one does not know.
+        for module in dict.fromkeys((modules.activation, sender if modules is AIR_UNIT else modules.activation)):
+            with contextlib.suppress(DeviceError):
+                activated, serial = parse_activation(self.request(ReadCommand.ACTIVATION, module)[1])
+                break
         log.hide(serial)
         return DeviceInfo(board, product, loader, version, activated, serial)
 

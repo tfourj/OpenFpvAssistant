@@ -1,6 +1,6 @@
 import pytest
 
-from openfpvassistant import cli, device, simulator
+from openfpvassistant import cli, connected, device, simulator
 from openfpvassistant.device import Device, DeviceError, Listener, ReadCommand, parse_package
 from openfpvassistant.duml import Packet
 from openfpvassistant.simulator import ACTIVATION, ANY, SYSTEM, SimulatedGoggles
@@ -132,3 +132,11 @@ def test_installed_config_can_be_unknown(config):
 def test_refuses_an_incomplete_config_part(reply):
     with pytest.raises(DeviceError):
         device.parse_config_part(reply)
+
+
+@pytest.mark.parametrize("version, release", [("10.00.67.17", "01.00.1600"), ("10.00.60.01", None)])
+def test_outdated_config_does_not_name_the_release(version, release):
+    goggles = SimulatedGoggles()
+    module = simulator.make_module(f"zv902_2805_v{version}_20261019.ar0.pro.fw.sig", b"x")
+    goggles.config = simulator.make_config("zv902", "01.00.1600", modules=module)
+    assert connected.read(Device(goggles))[1] == release

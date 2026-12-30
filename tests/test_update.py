@@ -183,7 +183,7 @@ def small(folder):
 
 def test_large_file_without_reports(goggles, package):
     goggles.can_report = False
-    with pytest.raises(UpdateError, match="do not report about.*nothing was installed") as e:
+    with pytest.raises(UpdateError, match="does not report about.*nothing was installed") as e:
         install(goggles, package)
     assert not e.value.started and 0x85 not in commands(goggles)
 
@@ -250,7 +250,7 @@ def test_blocks_are_not_logged(goggles, package):
 
 
 def test_wrong_goggles_are_refused(goggles, package):
-    with pytest.raises(UpdateError, match="not the goggles that were confirmed"):
+    with pytest.raises(UpdateError, match="not the device that was confirmed"):
         install(goggles, package, serial="DEMO0000000001")
     other = SimulatedGoggles(board=b"zv300 gl Ver.A")
     with pytest.raises(UpdateError, match="is for zv902, not zv300"):
@@ -388,7 +388,7 @@ def test_goggles_without_packets(goggles, package, monkeypatch):
         goggles, "_answer_update",
         lambda command, payload: b"\0\1\0" if command == 0x83 else answer(command, payload),
     )
-    with pytest.raises(UpdateError, match="do not take updates as packets, restart them"):
+    with pytest.raises(UpdateError, match="does not take updates as packets, restart it"):
         install(goggles, package)
     assert commands(goggles) == [0x83]
 
@@ -422,7 +422,7 @@ def test_goggles_restart_during_the_update(goggles, package):
 
 def test_goggles_that_do_not_come_back(goggles, package):
     goggles.restart_after = 1
-    with pytest.raises(UpdateError, match="lost the goggles.*do not start again") as e:
+    with pytest.raises(UpdateError, match="lost the device.*do not start again") as e:
         reconnecting(goggles, SimulatedGoggles(serial=b"OTHER000000000")).install(package)
     assert e.value.started and not goggles.updated
 
@@ -514,3 +514,107 @@ def test_update_command_on_pretend_goggles(capsys):
     assert "restart" in out and "pretend goggles are updated" in out
     with pytest.raises(SystemExit):
         main(["update"])
+
+
+AIR_UNIT_FILE = "za530_0802_v10.00.18.08_20261216.ar1.pro.fw.sig"
+DOWNGRADE = simulator.make_config("za530", "01.00.0500", rollback=1)
+
+
+@pytest.fixture
+def air_unit(tmp_path):
+    simulator.write_version(tmp_path, "za530")
+    unit = SimulatedGoggles(board=b"za530 Ver.A")
+    unit.simple_version = 0x0A001208
+    return unit, update.load_package(tmp_path)
+
+
+def test_simple_messages():
+    assert update.build_simple_enter() == b"\0\0"
+    assert update.build_simple_prepare(0x01020304) == bytes.fromhex("01" "0403020100000000" "0400" "00")
+    assert update.build_simple_block(5, b"data") == bytes.fromhex("00" "05000000" "0400") + b"data"
+    assert update.build_simple_start(b"m" * 16) == b"\0" + b"m" * 16
+    assert update.parse_simple_reply(bytes.fromhex("00ffffffff")) == -1
+    assert update.parse_simple_reply(bytes.fromhex("f007000000")) == 7
+    for reply in ("f1ffffffff", "ed", ""):
+        with pytest.raises(UpdateError, match="could not store"):
+            update.parse_simple_reply(bytes.fromhex(reply))
+
+
+def test_air_unit_update(air_unit, tmp_path):
+    unit, package = air_unit
+    steps = install(unit, package, serial="DEMO0000000000")
+    sent = [p for p in unit.received if p.command not in (0x01, 0x32, 0x4F, 0x09)]
+    assert [p.command for p in sent] == [0x83, 0x84, 0x0A, 0x41] and {p.receiver for p in sent} == {simulator.AIR_UNIT}
+    # Only the module is sent, not the config.
+    assert unit.simple_data == (tmp_path / AIR_UNIT_FILE).read_bytes() and unit.updated
+    assert Device(unit).info().firmware == "10.00.18.08"
+    percents = [percent for text, percent in steps if text == "Sending"]
+    assert percents == sorted(percents) and percents[-1] == 100
+
+
+def test_air_unit_gets_only_the_last_block_of_a_burst_answered(air_unit):
+    unit, package = air_unit
+    install(unit, package)
+    blocks = [p for p in unit.received if p.command == 0x09]
+    assert [struct.unpack_from("<I", p.payload, 1)[0] for p in blocks] == list(range(220))
+    assert [bool(p.flags) for p in blocks[:33]] == [False] * 31 + [True, False] and blocks[-1].flags == NEEDS_REPLY
+
+
+@pytest.mark.parametrize("loss", [0.02, 0.2])
+def test_air_unit_blocks_are_sent_again(air_unit, tmp_path, loss):
+    unit, package = air_unit
+    chance = random.Random(4)
+    unit.lose = lambda number: chance.random() < loss
+    install(unit, package, stall=0.5)
+    assert unit.simple_data == (tmp_path / AIR_UNIT_FILE).read_bytes() and unit.updated
+
+
+def test_air_unit_that_stops_taking_blocks(air_unit):
+    unit, package = air_unit
+    unit.lose = lambda number: number == 100
+    with pytest.raises(UpdateError, match="stopped taking.*nothing was installed") as e:
+        install(unit, package)
+    assert not e.value.started and all(p.command != 0x0A for p in unit.received)
+
+
+def test_air_unit_without_the_simple_way(air_unit, monkeypatch):
+    unit, package = air_unit
+    monkeypatch.setattr(unit, "_answer_simple_update", lambda command, payload: b"\0\2\0")
+    with pytest.raises(UpdateError, match="does not take updates this way"):
+        install(unit, package)
+
+
+def test_air_unit_downgrade_is_blocked(air_unit):
+    unit, package = air_unit
+    unit.config = DOWNGRADE
+    with pytest.raises(UpdateError, match="going back"):
+        install(unit, package)
+    assert all(p.command in (0x01, 0x32, 0x4F) for p in unit.received)
+
+
+@pytest.mark.parametrize("version, done", [(0x0A001208, True), (None, False)])
+def test_air_unit_that_restarts_without_reports(air_unit, monkeypatch, version, done):
+    unit, package = air_unit
+    unit.simple_version, unit.restart_after = version, 1
+    report = unit._report
+    monkeypatch.setattr(unit, "_report", lambda: None if unit.restarts else report())
+    installer = Installer(unit, silence=0.4, stall=0.3, reconnect=lambda: iter([unit]), settle=0.05)
+    if done:
+        installer.install(package)
+    else:
+        with pytest.raises(UpdateError, match="stopped reporting"):
+            installer.install(package)
+    assert unit.restarts == 1
+
+
+def test_air_unit_serial_number_from_another_module(air_unit):
+    unit, _ = air_unit
+    answer = unit._answer
+
+    def answer_elsewhere(packet):
+        if packet.command != 0x32:
+            return answer(packet)
+        return unit._answer_activation(packet.payload) if packet.receiver == simulator.ANY else simulator.REFUSED
+
+    unit._answer = answer_elsewhere
+    assert Device(unit).info().serial == "DEMO0000000000"

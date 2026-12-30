@@ -1,4 +1,4 @@
-"""Activates or updates connected goggles, in both cases only after the user agrees."""
+"""Activates or updates a connected device, in both cases only after the user agrees."""
 
 import os
 from dataclasses import dataclass, field
@@ -22,7 +22,12 @@ def read(device):
     """Return the info of a device and its installed release, None if it does not tell."""
     info = device.info()
     config = device.installed(info.product) if info.product in MODULES else None
-    return info, config.version if config and config.product == info.product else None
+    if config is None or config.product != info.product:
+        return info, None
+    address = MODULES[info.product].firmware
+    module = config.modules.get(f"{address.kind:02d}{address.index:02d}")
+    # An update without a config, as on an Air Unit, may leave the old one behind.
+    return info, config.version if module and module.version == info.firmware else None
 
 
 def check(device, progress=lambda text: None):
@@ -78,4 +83,4 @@ def install(package, serial, progress, confirm):
         return True
 
     if use_connected(lambda transport: update.Installer(transport, reconnect=reopen_connected), run) is None:
-        raise DeviceError("the goggles are not connected anymore")
+        raise DeviceError("the device is not connected anymore")

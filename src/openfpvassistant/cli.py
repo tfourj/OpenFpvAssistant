@@ -146,7 +146,7 @@ def run_real_update(folder):
     if info is None:
         raise DeviceError("no DJI device is connected")
     if not info.serial:
-        raise DeviceError("the goggles did not tell their serial number")
+        raise DeviceError("the device did not tell its serial number")
     print(f"Product: {info.product}\nFirmware: {info.firmware or 'unknown'}\nSerial number: ends in {info.serial[-4:]}")
     print(f"New version: {package.version} for {package.product}, {package.size / 1e6:.0f} MB\n")
     if info.product not in update.TRIED_PRODUCTS:
@@ -157,14 +157,14 @@ def run_real_update(folder):
         return
 
     def confirm(warning):
-        print("\nAll files arrived, nothing is installed yet. A failed installation can leave the goggles unusable.")
+        print("\nAll files arrived, nothing is installed yet. A failed installation can leave the device unusable.")
         if warning:
             print(warning)
-        print("Going back to the old version may not be possible. The goggles restart during the installation.")
+        print("Going back to the old version may not be possible. The device restarts during the installation.")
         return input("Type install to go on: ").strip() == "install"
 
     connected.install(package, info.serial, update_progress(), confirm)
-    print("The goggles report that the update is done")
+    print("The device reports that the update is done")
 
 
 def run_update(args):
@@ -262,7 +262,7 @@ def main(argv=None):
     choice.add_argument("--demo", action="store_true", help="use pretend goggles and a pretend server")
     choice.add_argument("--check", action="store_true", help="only check that the key and user ID can be read")
     choice.add_argument("--blocks", action="store_true", help="send connected goggles your user ID, then stop")
-    install = add("update", run_update, "install a downloaded version on connected goggles after you confirm")
+    install = add("update", run_update, "install a downloaded version on a connected device after you confirm")
     source = install.add_mutually_exclusive_group(required=True)
     source.add_argument("version_folder", nargs="?", metavar="folder", help="folder of a downloaded version")
     source.add_argument("--demo", action="store_true", help="install made-up firmware on pretend goggles")

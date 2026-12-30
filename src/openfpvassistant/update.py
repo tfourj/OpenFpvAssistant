@@ -1,10 +1,10 @@
-"""Installs firmware on goggles. Among real devices, only those in REAL_PRODUCTS are accepted."""
+"""Installs firmware on goggles and Air Units. Among real devices, only those in REAL_PRODUCTS are accepted."""
 
 import contextlib
 import os
 import struct
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from . import firmware, log
 from .device import MODULES, PC, Device, DeviceError
@@ -13,6 +13,13 @@ from .simulator import SimulatedGoggles
 from .transport import TransportError
 
 ENTER, PREPARE, START, TRANSFER, CONTROL, STATUS = 0x83, 0x84, 0x85, 0x2A, 0x41, 0x42
+# The simple way to send, for a version with one module. The module is sent without the config.
+SIMPLE_BLOCK, SIMPLE_START = 0x09, 0x0A
+SIMPLE_PRODUCTS = ("za530",)
+SIMPLE_SIZE, SIMPLE_WINDOW = 1000, 32
+USE_SIMPLE = 4
+# The answer to a block that does not follow the newest one, and to a start that worked.
+OUT_OF_ORDER, SIMPLE_STARTED = 0xF0, 0xF7
 # What Assistant sends for a normal update. It uses 5 to force one.
 MODE = 4
 USE_PACKETS = 2
@@ -23,7 +30,7 @@ START_FILE, END_FILE, BLOCK = 1, 3, 4
 MAX_BLOCK = MAX_LENGTH - OVERHEAD - 5
 READ_EVERY = 32
 # Real devices that may be updated, and those an update was tried on.
-REAL_PRODUCTS = ("zv300", "zv902")
+REAL_PRODUCTS = ("zv300", "zv902", "za530")
 TRIED_PRODUCTS = ("zv300",)
 SEND_TRIES = 3
 STOP_REPORTS = 4
@@ -73,10 +80,16 @@ class Package:
     product: str
     version: str
     rollback: int | None = None
+    # The version of each module by its number, such as 2805.
+    modules: dict = field(default_factory=dict)
 
     @property
     def size(self):
         return sum(file.size for file in self.files)
+
+    @property
+    def is_simple(self):
+        return self.product in SIMPLE_PRODUCTS and len(self.files) == 2
 
 
 @dataclass(frozen=True)
@@ -126,7 +139,8 @@ def load_package(folder):
         files.append(File(path, module.file, module.size, bytes.fromhex(module.md5)))
     if any(not 0 < file.size <= 0xFFFFFFFF for file in files):
         raise UpdateError("a file is empty or too large")
-    return Package(tuple(files), config.product, config.version, config.rollback)
+    versions = {name: module.version for name, module in config.modules.items()}
+    return Package(tuple(files), config.product, config.version, config.rollback, versions)
 
 
 def build_enter():
@@ -156,30 +170,57 @@ def build_begin():
     return bytes(16)
 
 
+def build_simple_enter():
+    return bytes(2)
+
+
+def build_simple_prepare(size):
+    return struct.pack("<BQHB", 1, size, USE_SIMPLE, 0)
+
+
+def build_simple_block(number, data):
+    return struct.pack("<BIH", 0, number, len(data)) + data
+
+
+def build_simple_start(md5):
+    return b"\0" + md5
+
+
+def is_simple_reply(packet):
+    return (packet.command_set, packet.command) == (0, SIMPLE_BLOCK) and packet.is_reply
+
+
+def parse_simple_reply(payload):
+    """Return the number of the newest block that arrived, -1 before the first."""
+    if len(payload) < 5 or payload[0] not in (0, OUT_OF_ORDER):
+        raise UpdateError(f"the device could not store a block, code {payload[0] if payload else 0:#04x}")
+    return struct.unpack_from("<i", payload, 1)[0]
+
+
 def parse_enter(payload):
     """Return the package type, once packets are known to work."""
     if len(payload) < 3 or not payload[1] & USE_PACKETS:
-        raise UpdateError("the goggles do not take updates as packets")
+        raise UpdateError("the device does not take updates as packets")
     package_type = payload[3] if len(payload) > 3 else 1
     if package_type == ONE_TAR:
-        raise UpdateError("the goggles want the update as one file, which is not supported yet")
+        raise UpdateError("the device wants the update as one file, which is not supported yet")
     return package_type
 
 
 def parse_wait(payload, at):
     """Return how many seconds to wait. Assistant waits at least two."""
     if len(payload) < at + 4:
-        raise UpdateError("the goggles did not say how long to wait")
+        raise UpdateError("the device did not say how long to wait")
     return min(max(2, struct.unpack_from("<I", payload, at)[0]), MAX_WAIT)
 
 
 def parse_start(payload):
     """Return the block size, how many blocks may be on their way at once and if the goggles report about them."""
     if len(payload) < 5:
-        raise UpdateError("the goggles gave no block size")
+        raise UpdateError("the device gave no block size")
     block, window = struct.unpack_from("<HH", payload, 1)
     if not 0 < block <= MAX_BLOCK or not window:
-        raise UpdateError(f"the goggles want blocks of {block} bytes and {window} at once, which cannot work")
+        raise UpdateError(f"the device wants blocks of {block} bytes and {window} at once, which cannot work")
     return block, window, len(payload) > 6 and payload[6] == 1
 
 
@@ -191,7 +232,7 @@ def is_transfer(packet):
 
 def parse_transfer(payload):
     if payload[0]:
-        raise UpdateError(f"the goggles could not store a block, code {payload[0]:#04x}")
+        raise UpdateError(f"the device could not store a block, code {payload[0]:#04x}")
     # It is -1 before the first block.
     newest = struct.unpack_from("<i", payload, 1)[0]
     return Transfer(newest, tuple(struct.iter_unpack("<II", payload[5:])))
@@ -231,14 +272,17 @@ class Installer(Device):
     """Runs one update.
 
     silence is how long the goggles may install without a report, 20 minutes like in Assistant. stall is how long a file
-    may make no progress. reconnect opens every connected device again, since goggles restart during an update.
+    may make no progress. reconnect opens every connected device again, since they restart during an update. settle is
+    how long a restarted device may send no reports before its version shows whether the update is done.
     """
 
-    def __init__(self, transport, silence=1200.0, stall=15.0, reconnect=None):
+    def __init__(self, transport, silence=1200.0, stall=15.0, reconnect=None, settle=30.0):
         super().__init__(transport)
         self._silence = silence
         self._stall = stall
         self._reconnect = reconnect
+        self._settle = settle
+        self._expected = None
         self._serial = None
         self._module = None
         self._reports = []
@@ -250,7 +294,7 @@ class Installer(Device):
                 self._reports.append(parse_report(packet.payload))
 
     def _is_routine(self, packet):
-        return is_transfer(packet)
+        return is_transfer(packet) or is_simple_reply(packet)
 
     def _ask(self, command, payload, timeout, what, started=False, tries=1, accepted=(0,)):
         # Mostly once, since a lost reply does not say whether the goggles went on.
@@ -266,8 +310,8 @@ class Installer(Device):
         """
         real = type(self._transport) is not SimulatedGoggles
         if real and (not serial or confirm is None):
-            raise TypeError("real goggles need a serial number and a confirmation")
-        progress("Checking the goggles", None)
+            raise TypeError("a real device needs a serial number and a confirmation")
+        progress("Checking the device", None)
         info = self.info()
         if info.product not in MODULES or info.firmware is None:
             raise UpdateError(f"updates are not known for {info.product}")
@@ -276,7 +320,7 @@ class Installer(Device):
         if info.product != package.product:
             raise UpdateError(f"this firmware is for {package.product}, not {info.product}")
         if serial is not None and info.serial != serial:
-            raise UpdateError("these are not the goggles that were confirmed")
+            raise UpdateError("this is not the device that was confirmed")
         self._module = MODULES[info.product].firmware
         self._serial = info.serial
         installed = self.installed(info.product)
@@ -284,18 +328,27 @@ class Installer(Device):
             raise UpdateError(f"the installed config is for {installed.product}, not {info.product}")
         warning = check_rollback(installed, package)
 
+        self._expected = package.modules.get(f"{self._module.kind:02d}{self._module.index:02d}")
+
         progress("Entering update mode", None)
-        package_type = self._enter()
-        self._send_files(package, package_type, progress)
+        if package.is_simple:
+            self._enter_simple()
+            self._send_simple(package.files[1], progress)
+        else:
+            self._send_files(package, self._enter(), progress)
         if confirm is not None and confirm(warning) is not True:
-            raise UpdateError("stopped, nothing was installed, restart the goggles")
-        progress("The goggles check the package", None)
+            raise UpdateError("stopped, nothing was installed, restart the device")
+        progress("The device checks the package", None)
         self._reports.clear()
         # From here a lost reply can mean that the goggles are already writing.
-        what = "the goggles did not accept the package"
-        reply = self._ask(START, build_begin(), 120.0, what, True, accepted=(0, STARTED, BATTERY_LOW))
+        what = "the device did not accept the package"
+        command, begin = START, build_begin()
+        if package.is_simple:
+            command, begin = SIMPLE_START, build_simple_start(package.files[1].md5)
+        accepted = (0, STARTED, SIMPLE_STARTED, BATTERY_LOW)
+        reply = self._ask(command, begin, 120.0, what, True, accepted=accepted)
         if reply[0] == BATTERY_LOW:
-            raise UpdateError("the battery is too low for an update, nothing was installed, restart the goggles")
+            raise UpdateError("the battery is too low for an update, nothing was installed, restart the device")
         self._follow(progress)
 
     def _ask_patiently(self, command, payload, what, wait_at, accepted=(0,)):
@@ -308,7 +361,7 @@ class Installer(Device):
             if reply[0] != AGAIN:
                 return reply
             if time.monotonic() > end:
-                raise UpdateError(f"{what}: the goggles stay busy")
+                raise UpdateError(f"{what}: the device stays busy")
             self._pause(1.0)
 
     def _pause(self, seconds):
@@ -318,22 +371,81 @@ class Installer(Device):
             try:
                 packets = self._receive(left)
             except TransportError as e:
-                raise UpdateError(f"lost the goggles: {e}")
+                raise UpdateError(f"lost the device: {e}")
             for packet in packets:
                 if not packet.is_reply:
                     self._pushed(packet)
 
     def _enter(self):
-        reply = self._ask_patiently(ENTER, build_enter(), "cannot enter update mode", 3, (0, BATTERY_LOW))
+        reply = self._ask_to_enter(build_enter())
+        try:
+            return parse_enter(reply)
+        except UpdateError as e:
+            raise UpdateError(f"{e}, restart it")
+
+    def _enter_simple(self):
+        reply = self._ask_to_enter(build_simple_enter())
+        if len(reply) < 3 or not reply[1] & USE_SIMPLE:
+            raise UpdateError("the device does not take updates this way, restart it")
+
+    def _ask_to_enter(self, payload):
+        reply = self._ask_patiently(ENTER, payload, "cannot enter update mode", 3, (0, BATTERY_LOW))
         if reply[0] == BATTERY_LOW:
             raise UpdateError("the battery is too low for an update")
         if reply[0] == WAIT:
             # The seconds are in between here.
             reply = reply[:3] + reply[11:]
+        return reply
+
+    def _send_simple(self, file, progress):
+        """Send one file in short bursts. The device answers the last block of each with the newest one it has."""
+        def send(number, wanted):
+            f.seek(number * SIMPLE_SIZE)
+            data = f.read(SIMPLE_SIZE)
+            if len(data) != min(SIMPLE_SIZE, file.size - number * SIMPLE_SIZE):
+                raise UpdateError(f"{file.name} changed while it was sent")
+            self._send_quietly(SIMPLE_BLOCK, build_simple_block(number, data), NEEDS_REPLY if wanted else 0)
+
+        total = -(-file.size // SIMPLE_SIZE)
+        arrived = sent = 0
+        limit = SIMPLE_WINDOW
         try:
-            return parse_enter(reply)
-        except UpdateError as e:
-            raise UpdateError(f"{e}, restart them")
+            self._ask_patiently(PREPARE, build_simple_prepare(file.size), "cannot prepare the transfer", 1)
+            log.add("usb", f"sending {file.name}, {file.size} bytes in blocks of {SIMPLE_SIZE}")
+            changed = time.monotonic()
+            with open(file.path, "rb") as f:
+                while arrived < total:
+                    end = min(arrived + limit, total)
+                    for number in range(arrived, end):
+                        send(number, number == end - 1)
+                    sent = max(sent, end)
+                    newest = self._wait_for_simple(self._sequence, self._stall / 5)
+                    if newest >= sent:
+                        raise UpdateError("the device reports a block that was not sent")
+                    limit = min(SIMPLE_WINDOW, limit * 2) if newest + 1 >= end else max(1, limit // 2)
+                    if newest + 1 > arrived:
+                        arrived, changed = newest + 1, time.monotonic()
+                        progress("Sending", arrived * 100 // total)
+                    elif time.monotonic() - changed > self._stall:
+                        log.add("usb", f"stalled after block {arrived} of {total}")
+                        raise UpdateError(f"the device stopped taking {file.name}")
+        except (UpdateError, TransportError, OSError) as e:
+            raise UpdateError(f"{e}, nothing was installed, restart the device")
+        log.add("usb", f"sent {file.name}")
+
+    def _wait_for_simple(self, sequence, timeout):
+        """Return the newest block the device names until it answers this packet, -1 without an answer."""
+        newest = -1
+        end = time.monotonic() + timeout
+        while (left := end - time.monotonic()) > 0:
+            for packet in self._receive(left):
+                if not packet.is_reply:
+                    self._pushed(packet)
+                elif is_simple_reply(packet) and packet.sender == self._module:
+                    newest = max(newest, parse_simple_reply(packet.payload))
+                    if packet.sequence == sequence:
+                        return newest
+        return newest
 
     def _send_files(self, package, package_type, progress):
         done = 0
@@ -343,17 +455,17 @@ class Installer(Device):
                 self._send_file(file, lambda sent: progress("Sending", (done + sent) * 100 // package.size))
                 done += file.size
         except (UpdateError, TransportError, OSError) as e:
-            raise UpdateError(f"{e}, nothing was installed, restart the goggles")
+            raise UpdateError(f"{e}, nothing was installed, restart the device")
 
     def _send_file(self, file, progress):
-        what = f"the goggles did not take {file.name}"
+        what = f"the device did not take {file.name}"
         for attempt in range(1, SEND_TRIES + 1):
             reply = self._ask(TRANSFER, build_start(file.size, file.name), 5.0, what, tries=3)
             block, window, reports = parse_start(reply)
             text = f"sending {file.name}, {file.size} bytes in blocks of {block}, {window} at once"
             log.add("usb", f"{text}, {'with' if reports else 'without'} reports")
             if not reports and file.size > block * window:
-                raise UpdateError(f"the goggles do not report about {file.name}, which is too large without that")
+                raise UpdateError(f"the device does not report about {file.name}, which is too large without that")
             with open(file.path, "rb") as f:
                 reported = self._send_blocks(f, file, block, window, reports, progress)
             try:
@@ -410,7 +522,7 @@ class Installer(Device):
                 missing = sum(count for _, count in gaps)
                 state = f"{arrived} of {total} arrived, {missing} missing before that" if reported else "no reports"
                 log.add("usb", f"stalled after sending {sent} blocks, {state}")
-                raise UpdateError(f"the goggles stopped taking {file.name}")
+                raise UpdateError(f"the device stopped taking {file.name}")
             if now - tried > self._stall / 10 and not gaps:
                 if not reported and following == total <= window:
                     return False
@@ -419,11 +531,13 @@ class Installer(Device):
         return True
 
     def _send_block(self, number, data):
-        # Not logged, since a version has hundreds of thousands of blocks.
-        self._sequence = self._sequence % 0xFFFF + 1
         # Assistant sets the same flag, but blocks that arrive get no reply.
-        packet = Packet(PC, self._module, self._sequence, NEEDS_REPLY, 0, TRANSFER, build_block(number, data))
-        self._transport.write(packet.pack())
+        self._send_quietly(TRANSFER, build_block(number, data), NEEDS_REPLY)
+
+    def _send_quietly(self, command, payload, flags):
+        """Send a block. It is not logged, since a version has hundreds of thousands of them."""
+        self._sequence = self._sequence % 0xFFFF + 1
+        self._transport.write(Packet(PC, self._module, self._sequence, flags, 0, command, payload).pack())
 
     def _read_transfer(self, timeout, sent):
         """Return the newest believable report, None without one."""
@@ -441,11 +555,13 @@ class Installer(Device):
 
     def _follow(self, progress):
         """Show the reports until the goggles say the update has ended."""
-        waiting = "keep them on and connected, and do not start again until they respond"
+        waiting = "keep it on and connected, and do not start again until it responds"
         last = time.monotonic()
+        # When the device came back from a restart, as long as it sent no report since then.
+        returned = None
         while True:
             while self._reports:
-                last = time.monotonic()
+                last, returned = time.monotonic(), None
                 report = self._reports.pop(0)
                 if report.stage == FINISHED:
                     self._stop_reports()
@@ -453,19 +569,32 @@ class Installer(Device):
                         raise UpdateError(f"the update failed: {explain(report)}", True)
                     return
                 if report.stage in (UPGRADING, REBOOTING):
-                    progress("Installing, do not unplug the goggles", min(report.value, 100))
+                    progress("Installing, do not unplug the device", min(report.value, 100))
+            if returned and time.monotonic() - returned > self._settle:
+                returned = None
+                if self._runs_new_version():
+                    return
             if time.monotonic() - last > self._silence:
-                raise UpdateError(f"the goggles stopped reporting, {waiting}", True)
+                raise UpdateError(f"the device stopped reporting, {waiting}", True)
             try:
                 packets = self._receive(min(0.5, self._silence))
             except TransportError as e:
-                progress("Waiting for the goggles to restart, keep them on and connected", None)
+                progress("Waiting for the device to restart, keep it on and connected", None)
                 if not self._come_back(last + self._silence):
-                    raise UpdateError(f"lost the goggles: {e}, {waiting}", True)
+                    raise UpdateError(f"lost the device: {e}, {waiting}", True)
+                returned = time.monotonic()
                 continue
             for packet in packets:
                 if not packet.is_reply:
                     self._pushed(packet)
+
+    def _runs_new_version(self):
+        """A device may finish while it restarts, then only its version tells."""
+        with contextlib.suppress(DeviceError, TransportError):
+            version = self.info().firmware
+            log.add("usb", f"no reports since the restart, installed is {version}, expected {self._expected}")
+            return version is not None and version == self._expected
+        return False
 
     def _come_back(self, deadline):
         """Connect to the same goggles again. They go on with the update and its reports after a restart."""
@@ -477,7 +606,7 @@ class Installer(Device):
                     self._transport, self._decoder = transport, Decoder()
                     with contextlib.suppress(DeviceError, TransportError):
                         if self._serial and self.info().serial == self._serial:
-                            log.add("usb", "the goggles are back")
+                            log.add("usb", "the device is back")
                             return True
                     transport.close()
         return False

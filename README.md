@@ -13,7 +13,7 @@ trademarks of their owner and are used here only to say what the app works with.
 | Show product, firmware, serial number and activation status | Works |
 | Sign in to a DJI account | Works, with Google's captcha when DJI asks for it |
 | Activate goggles | Works on a Goggles N3, see [how it works](docs/protocol.md#activation) |
-| Install an update | Works on a Goggles N3, tried once from 01.00.0100 to 01.00.0900. Not tried on a Goggles 3, see [how it works](docs/protocol.md#update) |
+| Install an update | Works on a Goggles N3, tried once from 01.00.0100 to 01.00.0900. Not tried on a Goggles 3 or O4 Air Unit, see [how it works](docs/protocol.md#update) |
 
 ## Compatibility
 
@@ -21,6 +21,7 @@ trademarks of their owner and are used here only to say what the app works with.
 |---|---|---|---|
 | DJI Goggles 3 | Checked | Checked | Not supported |
 | DJI Goggles N3 | Checked | Checked | Checked |
+| DJI O4 Air Unit | Not tried | Checked | Not supported |
 | Other DJI devices | Not tried | Not tried | Not supported |
 
 | System | State |
@@ -31,9 +32,9 @@ trademarks of their owner and are used here only to say what the app works with.
 The app only sends the read requests in `device.py` to a real device, except for three commands. `activate --blocks`
 sends goggles your DJI user ID once, shows what they answer and stops. `activate` also sends the goggles' serial number,
 firmware version and your user ID to DJI and writes DJI's reply to the goggles, after you type `activate`. **Start
-Activation** in the app window does the same. `update` sends a downloaded version to Goggles 3 or N3 after you type `send`
+Activation** in the app window does the same. `update` sends a downloaded version to a Goggles 3, Goggles N3 or O4 Air Unit after you type `send`
 and installs it only after you type `install`. **Download & Install** in the app window does the same and downloads the version
-first if needed. A failed installation can leave the goggles unusable.
+first if needed. A failed installation can leave the device unusable.
 
 ## Install
 
