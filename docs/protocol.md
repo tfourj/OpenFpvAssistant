@@ -92,7 +92,8 @@ The updater is module `0x1C`:5.
 3. `0x08` prepares the transfer. With FTP, the reply says where to upload to: the IP address at 1 (4 bytes, lowest
    part first), 2 bytes that are probably the port, and the file name at 7 (64 bytes).
 4. The files go over FTP, or as packets with `0x2A`.
-5. `0x0A` sends an MD5 and starts the check on the device. For a tar it is the MD5 of the tar.
+5. `0x0A` starts the check on the device. For a tar it carries the MD5 of the tar. For separate files Assistant leaves
+   it zero, and the Goggles 3 updater does not look at it in modes 4 and 5.
 6. The device reports its progress with `0x42`. Assistant stops the reports with `0x41`, then `0x0B` restarts the device.
 
 | Command | Size | Payload |
@@ -110,9 +111,23 @@ The first byte of `0x2A` is the action:
 
 | Action | Payload after it |
 |---|---|
-| 1 | Starts a file: size (4 bytes), length of the name plus 1, name. The reply has the block size in its first 2 bytes |
-| 4 | One block: its number (4 bytes, from 0), then the data. The goggles report how far they got and what is missing |
-| 3 | Ends a file: its MD5 |
+| 1 | Starts a file: size (4 bytes), length of the name plus 1, name, 3 zeros |
+| 4 | One block: its number (4 bytes, from 0), then the data. It gets no reply |
+| 3 | Ends a file: its MD5, which the goggles compare |
+
+The reply to a start has the block size at 1 (2 bytes), the number of blocks that may be on their way at 3 (2 bytes) and
+an unknown byte at 5. More can follow. The config is sent as `zv300.cfg.sig`, modules under their names in the config.
+
+While a file arrives, a Goggles 3 reports about every 0.1 seconds. The reports are marked as replies to `0x2A` but
+answer no request, so only their length tells them apart:
+
+| At | Size | Contents |
+|---|---|---|
+| 0 | 1 | Result, 0 if all is well |
+| 1 | 4 | Newest block that arrived, -1 before the first |
+| 5 | 8 each | Missing blocks before it: the first one and how many, up to 100 entries |
+
+The goggles only keep one window of blocks after the first missing one. Missing blocks at the very end are not listed.
 
 The N3 has a USB network interface of the RNDIS kind, interfaces 0 and 1. macOS has no driver for it, so Assistant comes
 with the HoRNDIS kernel extension. This app talks to the interface directly instead, with its own small TCP client.
@@ -144,9 +159,9 @@ it outside update mode, which does not matter for updates, since the N3 does not
 
 Assistant uses the same update method for the Goggles 3 and N3. The device checks DJI's signatures itself.
 
-`update --demo` was built before the flags were understood. It sends one tar over FTP and puts the flags of `0x08` in the
-wrong place, so it does not match what an N3 needs. Real goggles are refused. Not known yet: which MD5 `0x0A` needs when
-the files are sent on their own, the layout of the reports about missing blocks, and that of `0x0C`.
+`update --demo` sends the config and modules as packets to pretend goggles, which follow these notes and so cannot prove
+them right. Real goggles are refused. The goggles' side was read from a Goggles 3, and nobody checked that an N3 does the
+same. The layout of `0x0C` is not known, so it is not sent.
 
 ## Activation
 
