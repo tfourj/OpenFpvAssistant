@@ -1,14 +1,32 @@
 # OpenFpvAssistant
 
-An open source replacement for DJI Assistant 2, starting with the DJI Goggles 3. Not made or endorsed by DJI.
+An open source alternative to DJI's Assistant app, DJI Assistant 2, for FPV goggles.
+
+**Not affiliated with DJI.** This project is not made, endorsed or supported by DJI. DJI and its product names are
+trademarks of their owner and are used here only to say what the app works with.
+
+## Features
 
 | Feature | State |
 |---|---|
 | List, compare and download firmware | Works |
-| Show product, firmware module, serial number and activation status | Works, checked on a Goggles 3 and a Goggles N3 |
+| Show product, firmware module, serial number and activation status | Works |
 | Sign in to a DJI account | Built from the code, not tried with DJI yet |
+| Activate goggles | [Traced from the code](docs/protocol.md#activation), not tried with DJI yet |
 | Install an update | Not included, [traced in part](docs/protocol.md#update) |
-| Activate a Goggles N3 | [Traced from the code](docs/protocol.md#activation), not tried with DJI yet |
+
+## Compatibility
+
+| Device | Device info | Firmware list | Activation |
+|---|---|---|---|
+| DJI Goggles 3 | Checked | Checked | Not supported |
+| DJI Goggles N3 | Checked | Checked | Not tried with DJI yet |
+| Other DJI devices | Not tried | Not tried | Not supported |
+
+| System | State |
+|---|---|
+| macOS | Checked |
+| Windows, Linux | Not tried, needs files from the macOS version of DJI Assistant 2 |
 
 The app only sends the three read requests in `device.py` to a real device, except for two commands. `activate --blocks`
 sends goggles your DJI user ID once, shows what they answer and stops. `activate` also sends the goggles' serial number,
@@ -25,10 +43,11 @@ python3 -m venv .venv
 .venv/bin/openfpvassistant
 ```
 
-On Windows, use `.venv\Scripts\` instead of `.venv/bin/`. Only macOS has been tried so far.
+On Windows, use `.venv\Scripts\` instead of `.venv/bin/`.
 
-The firmware commands need a file from the macOS version of DJI Assistant 2, version 2.1.43.0. If the app is not in
-Applications, or you use Windows or Linux, copy `Contents/MacOS/DJIService` out of it and point to the copy:
+Firmware, sign in and activation need a file from the macOS version of DJI Assistant 2, version 2.1.43.0. If the app is not in
+Applications, or you use Windows or Linux, copy `Contents/MacOS/DJIService` out of it and point to the copy. Activation
+also needs `Contents/MacOS/DJIServices/libDJIGlsService.dylib` in the same folder.
 
 ```sh
 export OPENFPV_SERVICE=path/to/DJIService
@@ -56,11 +75,23 @@ openfpvassistant download 01.00.1700
 ```
 
 Close DJI Assistant 2 before connecting a device, since only one app can use the USB interface. If the device answers
-nothing, the app resets its USB link once. Downloads go to
-`~/Downloads`, and a module is kept only when its size and MD5 match DJI's config.
+nothing, the app resets its USB link once. Downloads go to `~/Downloads`, and a module is kept only when its size and
+MD5 match DJI's config.
 
 Signing in sends the email and password once to DJI's account server. Only the user ID is saved. Without a sign in here,
 the app uses the account from DJI Assistant 2. If DJI asks for a captcha, sign in there instead.
+
+## Legal
+
+This is not legal advice, and laws differ between countries.
+
+- The protocol was worked out by studying DJI Assistant 2 so that other software can work with the goggles. Some
+  countries allow this for interoperability, such as the EU under Article 6 of Directive 2009/24/EC, with conditions.
+- DJI's terms may still forbid it. Using this app could affect your DJI account or warranty.
+- This repo has no DJI code, firmware, keys or logos. The app reads what it needs from your own copy of DJI Assistant 2.
+- Downloaded firmware belongs to DJI. Do not share it.
+- Activation goes through DJI's own server with your account. The app does not bypass it.
+- Use it only with devices and accounts that are yours, at your own risk. There is no warranty, see [LICENSE](LICENSE).
 
 ## Test
 
