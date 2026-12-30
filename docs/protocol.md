@@ -105,10 +105,13 @@ The updater is module `0x1C`:5.
 A Goggles N3 answered `0x07` with `00 02 00` after 1.5 seconds, so it only takes FTP. No new network link showed up on
 the Mac within 12 seconds. The Goggles 3 settings name `192.168.60.2` and `/blackbox/upgrade` for FTP.
 
+The N3 has a USB network interface of the RNDIS kind, interfaces 0 and 1. macOS has no driver for it, so Assistant comes
+with the HoRNDIS kernel extension.
+
 Entering clears the leftovers of earlier updates. There is no command to leave: the state is only kept in memory, so a
 restart ends it. The Goggles 3 settings have no timeout for it, and a new `0x07` is accepted meanwhile.
 
-The device checks DJI's signatures itself. Not known yet: how to reach the FTP server over USB, how the progress reports
+The device checks DJI's signatures itself. Not known yet: whether FTP works over that interface, how the progress reports
 are laid out, and which upgrade mode Assistant sends. Installing stays out until they are known, since a wrong step
 could leave the goggles unusable.
 
