@@ -45,9 +45,9 @@ python3 -m venv .venv
 
 On Windows, use `.venv\Scripts\` instead of `.venv/bin/`.
 
-Firmware, sign in and activation need a file from the macOS version of DJI Assistant 2, version 2.1.43.0. If the app is not in
-Applications, or you use Windows or Linux, copy `Contents/MacOS/DJIService` out of it and point to the copy. Activation
-also needs `Contents/MacOS/DJIServices/libDJIGlsService.dylib` in the same folder.
+Firmware, sign in and activation need a file from the macOS version of DJI Assistant 2, version 2.1.43.0. If the app is
+not in Applications, or you use Windows or Linux, copy `Contents/MacOS/DJIService` out of it and point to the copy.
+Activation also needs `Contents/MacOS/DJIServices/libDJIGlsService.dylib` in the same folder.
 
 ```sh
 export OPENFPV_SERVICE=path/to/DJIService
