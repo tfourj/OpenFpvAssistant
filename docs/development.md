@@ -38,4 +38,5 @@ To build on your own system:
 .venv/bin/pip install -e '.[package]'
 .venv/bin/pyinstaller packaging/app.spec          # on Linux, install 'pywebview[pyside6]' first
 packaging/make_dmg.sh dist OpenFpvAssistant.dmg   # only on macOS
+packaging/make_setup.sh dist setup.exe            # only on Windows, in Git Bash with Inno Setup 6
 ```

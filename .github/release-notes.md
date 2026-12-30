@@ -13,7 +13,8 @@ FEATURES
 | System | File |
 |---|---|
 | macOS, Apple Silicon | [`macos-arm64.dmg`](https://github.com/tfourj/OpenFpvAssistant/releases/download/TAG/OpenFpvAssistant-macos-arm64.dmg) |
-| Windows | [`windows-x64.zip`](https://github.com/tfourj/OpenFpvAssistant/releases/download/TAG/OpenFpvAssistant-windows-x64.zip) |
+| Windows, installer | [`windows-x64-setup.exe`](https://github.com/tfourj/OpenFpvAssistant/releases/download/TAG/OpenFpvAssistant-windows-x64-setup.exe) |
+| Windows, portable | [`windows-x64-portable.zip`](https://github.com/tfourj/OpenFpvAssistant/releases/download/TAG/OpenFpvAssistant-windows-x64-portable.zip) |
 | Linux | [`linux-x64.tar.gz`](https://github.com/tfourj/OpenFpvAssistant/releases/download/TAG/OpenFpvAssistant-linux-x64.tar.gz) |
 
 The app is not signed by Apple or Microsoft, so the system warns on the first start. See [how to install it](https://github.com/tfourj/OpenFpvAssistant/blob/TAG/README.md#install).
