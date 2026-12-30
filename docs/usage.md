@@ -68,6 +68,12 @@ Signing in sends the email and password once to DJI's account server. Only the u
 choose one from the account menu in the app window. If DJI asks for a captcha, solve it in the app window. It comes
 from DJI and Google, and only Google's kind is supported.
 
+## App updates
+
+The app window asks GitHub for a newer version when it starts and offers to open its page. Nothing is downloaded or
+installed. Turn this off in **Settings**, or include beta versions such as `v1.1.0-rc1`. GitHub gets no account or
+device data. The choices are saved in `settings.json` in the [app's folder](#logs).
+
 ## Logs
 
 **Logs** in the app window lists USB messages, requests and errors since the app was started. They leave out

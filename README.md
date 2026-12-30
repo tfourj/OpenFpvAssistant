@@ -24,6 +24,7 @@ An open source alternative to DJI's Assistant app, DJI Assistant 2, for FPV gogg
 | Show product, firmware, serial number and activation status | ✅ Works |
 | Sign in to a DJI account | ✅ Works, with Google's captcha when DJI asks for it |
 | Activate a device | ✅ Works on a Goggles N3<br>❓ Not tried on a Goggles 3, O4 Air Unit or O4 Air Unit Pro<br>See [how it works](docs/protocol.md#activation) |
+| Tell about new versions of the app | ✅ Works, also for beta versions |
 | Install an update | ✅ Works on a Goggles N3, tried once from 01.00.0100 to 01.00.0900<br>❓ Not tried on a Goggles 3, O4 Air Unit or O4 Air Unit Pro<br>See [how it works](docs/protocol.md#update) |
 
 ## Compatibility
