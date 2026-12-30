@@ -1,0 +1,95 @@
+name: Build apps
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, name: macos-arm64, file: OpenFpvAssistant-macos-arm64.dmg }
+          - { os: windows-2025, name: windows-x64, file: OpenFpvAssistant-windows-x64.zip }
+          # The oldest one, so the app also starts on older systems.
+          - { os: ubuntu-22.04, name: linux-x64, file: OpenFpvAssistant-linux-x64.tar.gz }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install
+        run: python -m pip install -e '.[test,package]'
+
+      # Linux has no web view that every system comes with, so the app brings Qt's.
+      - name: Install Qt
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libegl1 libopengl0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 \
+            libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libnss3 libasound2 libxcomposite1 libxdamage1 \
+            libxrandr2 libxtst6
+          python -m pip install 'pywebview[pyside6]'
+
+      - name: Test
+        if: runner.os != 'Windows'
+        run: python -m pytest -q
+
+      - name: Build
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export VERSION="${GITHUB_REF_NAME#v}"; fi
+          pyinstaller --noconfirm packaging/app.spec
+
+      - name: Check
+        run: packaging/check.sh dist
+
+      - name: Pack for macOS
+        if: runner.os == 'macOS'
+        run: packaging/make_dmg.sh dist '${{ matrix.file }}'
+
+      - name: Pack for Windows
+        if: runner.os == 'Windows'
+        run: 7z a '${{ matrix.file }}' ./dist/OpenFpvAssistant
+
+      - name: Pack for Linux
+        if: runner.os == 'Linux'
+        run: tar -czf '${{ matrix.file }}' -C dist OpenFpvAssistant
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ matrix.file }}
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+
+      # A draft, so it can be looked at before anyone else sees it.
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" OpenFpvAssistant-* --draft --verify-tag -R "$GITHUB_REPOSITORY"
