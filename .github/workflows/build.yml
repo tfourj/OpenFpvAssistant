@@ -95,5 +95,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # A tag like v1.1.0-rc1 is a beta.
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then beta=--prerelease; fi
           gh release create "$GITHUB_REF_NAME" OpenFpvAssistant-* --title "OpenFpvAssistant $GITHUB_REF_NAME" \
-            --draft --verify-tag -R "$GITHUB_REPOSITORY"
+            --draft ${beta:-} --verify-tag -R "$GITHUB_REPOSITORY"
