@@ -89,7 +89,7 @@ requests. Installing stays out until both are known, since a wrong step could le
 
 ## Activation
 
-From the code only, except the status reads and the `0x33` request. Nothing here has been sent to a device or to DJI.
+From the code only, except the status reads, the first three steps and their messages. Nothing has been sent to DJI.
 `activate --demo` runs steps 1 to 5 on pretend goggles, which follow these notes and so cannot prove them right. This
 is protocol 3, which Assistant uses for the Goggles 3 and N3. All messages are command `0x32`, and the first payload
 byte is the action.
@@ -126,6 +126,21 @@ Answer from Assistant, `0x35`:
 | 58 | 28 | Never set by Assistant |
 | 86 | 1 | User ID length |
 | 87 | 48 | User ID |
+
+Block from the goggles, `0x36`, as the N3 sends it:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 1 | `0x36` |
+| 1 | 4 | `0x36` again |
+| 5 | 1 | Serial number length |
+| 6 | 32 | Serial number |
+| 38 | 1 | Module, `0x08` on the N3 |
+| 39 | 16 | Unknown, the first byte was zero |
+| 55 | 50 | Zero |
+| 105 | 1 | User ID length |
+| 106 | 19 | User ID, zero from there to 137 |
+| 138 | 16 | Unknown, perhaps a signature |
 
 ### Server
 
@@ -193,12 +208,14 @@ drop from the end, itself included. This was checked on one Mac.
 
 A new N3 with module version 10.00.34.34, older than any version DJI lists, reports protocol 3 and not activated. Its
 status reply has the same layout. It pushes the `0x33` request once a second on its own, to type `0x0A` index 0, and
-wants no reply. Module `0x1C` index 4 answers, the same one Assistant's N3 settings name.
+wants no reply. After one `0x35` message with a real user ID it accepted the message, pushed one `0x36` block that
+wants no reply, and still reported not activated. Module `0x1C` index 4 answers, the same one Assistant's N3 settings
+name.
 
 ### Unknown
 
 - What DJI's server checks, and which firmware it accepts
 - What the 28 unset bytes in `0x35` are for
 - Why `encryption` says AES
-- Whether the goggles need a reply to their `0x36` blocks
+- What the two unknown fields in a block hold
 - Whether an activation can be undone
