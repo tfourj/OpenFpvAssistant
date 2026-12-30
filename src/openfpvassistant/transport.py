@@ -5,10 +5,13 @@ import errno
 import time
 from dataclasses import dataclass
 
+from . import udev
+
 VENDOR = 0x2CA3
 BAUD_RATE = 115200
 READ_SIZE = 16384
 NOT_RESPONDING = "the device is not responding, turn it on and reconnect the cable"
+NO_ACCESS = "no permission to open the device, add the udev rule from Settings and reconnect it"
 RESET_WAIT = 8.0
 
 
@@ -87,6 +90,10 @@ def _find_serial():
     return [Port("serial", p.device, p.pid, None) for p in found if not p.device.startswith("/dev/tty.")]
 
 
+def _is_refused(error):
+    return udev.is_needed() and error.errno == errno.EACCES
+
+
 def reset_stuck(port):
     """Reset the USB link, as replugging the cable would, and return the port once it is back."""
     import usb.core
@@ -138,6 +145,8 @@ class BulkTransport:
                 raise TransportError(f"product {device.idProduct:#06x} has no known control interface")
             usb.util.claim_interface(device, self._endpoints.interface)
         except usb.core.USBError as e:
+            if _is_refused(e):
+                raise TransportError(NO_ACCESS)
             raise TransportError(f"cannot open the USB interface, is another app using it? ({e})")
 
     def write(self, data):
@@ -168,6 +177,8 @@ class SerialTransport:
         try:
             self._port = serial.Serial(name, BAUD_RATE, timeout=0.1, write_timeout=1)
         except (serial.SerialException, OSError) as e:
+            if _is_refused(e):
+                raise TransportError(NO_ACCESS)
             raise TransportError(f"cannot open {name}: {e}")
 
     def write(self, data):

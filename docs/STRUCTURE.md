@@ -6,6 +6,7 @@
 |---|---|
 | `src/openfpvassistant/duml.py` | Packs and finds DUML packets |
 | `src/openfpvassistant/transport.py` | Finds and opens devices over USB bulk or serial |
+| `src/openfpvassistant/udev.py` | Checks on Linux whether the user may open DJI devices |
 | `src/openfpvassistant/rndis.py` | USB network interface of the goggles, without a driver |
 | `src/openfpvassistant/tcp.py` | Small TCP client for that interface |
 | `src/openfpvassistant/ftp.py` | Uploads a file over FTP, not used by updates |

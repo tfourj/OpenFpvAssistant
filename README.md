@@ -54,7 +54,7 @@ the system warns on the first start.
 |---|---|---|
 | macOS, Apple Silicon | `macos-arm64.dmg` | Open it and drag the app to **Applications**. Start it, then allow it under **System Settings > Privacy & Security** |
 | Windows | `windows-x64.zip` | Extract it and start `OpenFpvAssistant.exe`. If Windows warns, choose **More info > Run anyway** |
-| Linux | `linux-x64.tar.gz` | Extract it and start `OpenFpvAssistant` in the folder |
+| Linux | `linux-x64.tar.gz` | Extract it and start `OpenFpvAssistant` in the folder. Allow [USB access](docs/usage.md#usb-access-on-linux) once |
 
 On the first start, the app may ask for two files from DJI Assistant 2 (Consumer Drones Series). Choose **Get from DJI** to
 download them from DJI's server.
