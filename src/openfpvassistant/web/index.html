@@ -552,7 +552,7 @@ function releaseRow(id, release, older, latest, device) {
   }
   if (!device) row.append(downloadButton(id, release, latest, details));
   else if (device.updates) {
-    const button = make("button", { textContent: latest ? "Update" : "Install", className: latest ? "main" : "" });
+    const button = make("button", { textContent: "Download & Install", className: latest ? "main" : "" });
     button.setAttribute("aria-label", `${button.textContent} ${release.version}`);
     button.onclick = () => openUpdate(shown, release.version);
     row.append(button);
