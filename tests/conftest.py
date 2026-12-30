@@ -3,7 +3,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from opendjiassistant import account
+from openfpvassistant import account
 
 
 @pytest.fixture(autouse=True)

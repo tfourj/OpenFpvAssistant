@@ -1,6 +1,6 @@
 import pytest
 
-from opendjiassistant.duml import Address, Decoder, Packet, crc8
+from openfpvassistant.duml import Address, Decoder, Packet, crc8
 
 
 def packet(sequence=7, payload=b"abc"):

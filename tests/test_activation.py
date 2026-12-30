@@ -3,8 +3,8 @@ import json
 
 import pytest
 
-from opendjiassistant import activation
-from opendjiassistant.activation import ActivationError
+from openfpvassistant import activation
+from openfpvassistant.activation import ActivationError
 
 NONCE = bytes(range(16))
 PUSH = b"\x33\x33\0\0\0" + NONCE + b"\1\x04SN12" + b"\0" * 28

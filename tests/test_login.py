@@ -4,9 +4,9 @@ import urllib.parse
 
 import pytest
 
-from opendjiassistant import account, cli, login, signing
-from opendjiassistant.account import AccountError
-from opendjiassistant.login import LoginError
+from openfpvassistant import account, cli, login, signing
+from openfpvassistant.account import AccountError
+from openfpvassistant.login import LoginError
 
 KEY = b"01234567-89ab-cdef-0123-456789abcdef"
 TOKEN = "secret-login-token"

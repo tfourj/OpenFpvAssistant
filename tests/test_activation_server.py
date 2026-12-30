@@ -2,11 +2,11 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from opendjiassistant import activation_server
-from opendjiassistant.activation import ActivationError
-from opendjiassistant.activation_server import ActivationServer
-from opendjiassistant.activator import Activator
-from opendjiassistant.simulator import SERVER_KEY, SimulatedGoggles, SimulatedServer
+from openfpvassistant import activation_server
+from openfpvassistant.activation import ActivationError
+from openfpvassistant.activation_server import ActivationServer
+from openfpvassistant.activator import Activator
+from openfpvassistant.simulator import SERVER_KEY, SimulatedGoggles, SimulatedServer
 
 
 def test_activates_through_a_local_server(serve, monkeypatch):

@@ -5,9 +5,9 @@ import pytest
 import usb.core
 import usb.util
 
-from opendjiassistant import device as device_module
-from opendjiassistant import transport
-from opendjiassistant.transport import BulkTransport, Port, TransportError
+from openfpvassistant import device as device_module
+from openfpvassistant import transport
+from openfpvassistant.transport import BulkTransport, Port, TransportError
 
 
 def open_device(monkeypatch, product, endpoints):

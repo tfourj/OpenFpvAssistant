@@ -6,8 +6,8 @@ import struct
 
 import pytest
 
-from opendjiassistant import firmware
-from opendjiassistant.firmware import FirmwareError
+from openfpvassistant import firmware
+from openfpvassistant.firmware import FirmwareError
 
 MODULE = b"IM*H" + b"module" * 100
 

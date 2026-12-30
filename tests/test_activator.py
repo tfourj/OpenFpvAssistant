@@ -7,12 +7,12 @@ from urllib.parse import parse_qs
 
 import pytest
 
-from opendjiassistant import account, activation, cli, connected, device, signing, transport
-from opendjiassistant.activation import ActivationError
-from opendjiassistant.activation_server import DJI, ActivationServer
-from opendjiassistant.activator import Activator, BlockReader
-from opendjiassistant.device import DeviceError
-from opendjiassistant.simulator import ACTIVATION, REFUSED, SimulatedGoggles, SimulatedServer
+from openfpvassistant import account, activation, cli, connected, device, signing, transport
+from openfpvassistant.activation import ActivationError
+from openfpvassistant.activation_server import DJI, ActivationServer
+from openfpvassistant.activator import Activator, BlockReader
+from openfpvassistant.device import DeviceError
+from openfpvassistant.simulator import ACTIVATION, REFUSED, SimulatedGoggles, SimulatedServer
 
 
 def goggles(**values):

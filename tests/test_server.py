@@ -5,9 +5,9 @@ import time
 
 import pytest
 
-from opendjiassistant import account, connected, firmware, login, signing
-from opendjiassistant.device import DeviceError, DeviceInfo
-from opendjiassistant.server import App, make_server
+from openfpvassistant import account, connected, firmware, login, signing
+from openfpvassistant.device import DeviceError, DeviceInfo
+from openfpvassistant.server import App, make_server
 
 
 @pytest.fixture

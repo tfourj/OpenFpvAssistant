@@ -27,7 +27,7 @@ def account_file():
         folder = os.environ.get("APPDATA") or "~"
     else:
         folder = os.environ.get("XDG_CONFIG_HOME") or "~/.config"
-    return os.path.join(os.path.expanduser(folder), "OpenDjiAssistant", "account.json")
+    return os.path.join(os.path.expanduser(folder), "OpenFpvAssistant", "account.json")
 
 
 def reply_file():

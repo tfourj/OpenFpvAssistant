@@ -1,9 +1,9 @@
 import pytest
 
-from opendjiassistant import cli, device
-from opendjiassistant.device import Device, DeviceError, Listener, ReadCommand, parse_package
-from opendjiassistant.duml import Packet
-from opendjiassistant.simulator import ACTIVATION, ANY, SYSTEM, SimulatedGoggles
+from openfpvassistant import cli, device
+from openfpvassistant.device import Device, DeviceError, Listener, ReadCommand, parse_package
+from openfpvassistant.duml import Packet
+from openfpvassistant.simulator import ACTIVATION, ANY, SYSTEM, SimulatedGoggles
 
 
 @pytest.mark.parametrize("activated", [True, False])

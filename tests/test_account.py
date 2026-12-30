@@ -2,9 +2,9 @@ import plistlib
 
 import pytest
 
-from opendjiassistant import account, aes, cli, signing
-from opendjiassistant.account import AccountError
-from opendjiassistant.signing import SigningError
+from openfpvassistant import account, aes, cli, signing
+from openfpvassistant.account import AccountError
+from openfpvassistant.signing import SigningError
 
 KEY = b"0123456789abcdefghijklmnopqrstuv"
 # "1234567890123456789" encrypted with openssl, laid out like Assistant's settings.

@@ -178,7 +178,7 @@ def run_download(args):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="opendjiassistant")
+    parser = argparse.ArgumentParser(prog="openfpvassistant")
     parser.add_argument("--service", help=f"path to Assistant's macOS DJIService, or set {signing.SERVICE_VARIABLE}")
     commands = parser.add_subparsers(dest="command")
 

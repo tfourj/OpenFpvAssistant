@@ -7,7 +7,7 @@ import os
 import re
 import struct
 
-SERVICE_VARIABLE = "OPENDJI_SERVICE"
+SERVICE_VARIABLE = "OPENFPV_SERVICE"
 DEFAULT_SERVICE = (
     "/Applications/DJI Assistant 2(Consumer Drones Series).app/Contents/MacOS/DJIService"
 )

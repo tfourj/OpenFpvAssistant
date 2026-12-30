@@ -1,4 +1,4 @@
-# OpenDjiAssistant
+# OpenFpvAssistant
 
 An open source replacement for DJI Assistant 2, starting with the DJI Goggles 3. Not made or endorsed by DJI.
 
@@ -22,7 +22,7 @@ Needs Python 3.10 or newer.
 ```sh
 python3 -m venv .venv
 .venv/bin/pip install -e .
-.venv/bin/opendjiassistant
+.venv/bin/openfpvassistant
 ```
 
 On Windows, use `.venv\Scripts\` instead of `.venv/bin/`. Only macOS has been tried so far.
@@ -31,7 +31,7 @@ The firmware commands need a file from the macOS version of DJI Assistant 2, ver
 Applications, or you use Windows or Linux, copy `Contents/MacOS/DJIService` out of it and point to the copy:
 
 ```sh
-export OPENDJI_SERVICE=path/to/DJIService
+export OPENFPV_SERVICE=path/to/DJIService
 ```
 
 The app reads the value DJI's server checks requests with from that file. The value is never shown or saved, and it is
@@ -40,19 +40,19 @@ not in this repo. Firmware requests send no login or serial number.
 ## Use
 
 ```sh
-opendjiassistant                                  # app window
-opendjiassistant app --demo                       # app window with pretend goggles
-opendjiassistant info                             # connected device
-opendjiassistant sign-in                          # asks for your DJI email and password
-opendjiassistant sign-out
-opendjiassistant listen                           # what the device sends on its own
-opendjiassistant activate                         # shows the goggles, then activates once you type activate
-opendjiassistant activate --check                 # can the key and user ID be read, sends nothing
-opendjiassistant activate --blocks                # send connected goggles your user ID, then stop
-opendjiassistant activate --demo                  # activation on pretend goggles
-opendjiassistant list
-opendjiassistant compare 01.00.1600 01.00.1700
-opendjiassistant download 01.00.1700
+openfpvassistant                                  # app window
+openfpvassistant app --demo                       # app window with pretend goggles
+openfpvassistant info                             # connected device
+openfpvassistant sign-in                          # asks for your DJI email and password
+openfpvassistant sign-out
+openfpvassistant listen                           # what the device sends on its own
+openfpvassistant activate                         # shows the goggles, then activates once you type activate
+openfpvassistant activate --check                 # can the key and user ID be read, sends nothing
+openfpvassistant activate --blocks                # send connected goggles your user ID, then stop
+openfpvassistant activate --demo                  # activation on pretend goggles
+openfpvassistant list
+openfpvassistant compare 01.00.1600 01.00.1700
+openfpvassistant download 01.00.1700
 ```
 
 Close DJI Assistant 2 before connecting a device, since only one app can use the USB interface. If the device answers
