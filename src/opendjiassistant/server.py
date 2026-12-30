@@ -1,0 +1,145 @@
+"""The app window: a page served only to this computer, with a small JSON API behind it."""
+
+import hmac
+import json
+import os
+import re
+import secrets
+import threading
+from dataclasses import asdict
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import resources
+
+from . import firmware, signing
+from .device import Device, DeviceError, read_connected
+from .simulator import SimulatedGoggles
+from .transport import TransportError
+
+EXPECTED = (firmware.FirmwareError, signing.SigningError, DeviceError, TransportError, OSError)
+
+
+class App:
+    def __init__(self, folder, service=None, demo=False):
+        self.folder = os.path.expanduser(folder)
+        self.service = service
+        self.demo = demo
+        self._usb = threading.Lock()
+        self._lock = threading.Lock()
+        self._job = {"state": "idle"}
+
+    def device(self):
+        with self._usb:
+            info = Device(SimulatedGoggles()).info() if self.demo else read_connected()
+        return {"device": asdict(info) if info else None, "demo": self.demo}
+
+    def releases(self, product):
+        value = signing.read_signing_value(self.service)
+        return {"releases": [asdict(r) for r in firmware.fetch_releases(product, value)]}
+
+    def changes(self, product, old, new):
+        value = signing.read_signing_value(self.service)
+        before = firmware.fetch_config(product, old, value)[1]
+        after = firmware.fetch_config(product, new, value)[1]
+        modules = []
+        for name, state in firmware.compare(before, after):
+            module = after.modules.get(name) or before.modules[name]
+            modules.append({"id": name, "state": state, "version": module.version, "size": module.size})
+        return {"modules": modules}
+
+    def job(self):
+        with self._lock:
+            return dict(self._job)
+
+    def _update(self, **values):
+        with self._lock:
+            self._job.update(values)
+
+    def start_download(self, product, version):
+        firmware.check_product(product)
+        firmware.check_version(version)
+        with self._lock:
+            if self._job["state"] == "running":
+                raise firmware.FirmwareError("another download is running")
+            self._job = {"state": "running", "version": version, "done": 0, "total": 0}
+        threading.Thread(target=self._download, args=(product, version), daemon=True).start()
+        return self.job()
+
+    def _download(self, product, version):
+        folder = os.path.join(self.folder, f"{product}-{version}")
+        try:
+            value = signing.read_signing_value(self.service)
+            firmware.download(
+                product, version, value, folder,
+                lambda done, total: self._update(done=done, total=total),
+            )
+            self._update(state="done", folder=folder)
+        except EXPECTED as e:
+            self._update(state="failed", error=str(e))
+        except Exception:
+            self._update(state="failed", error="the download stopped unexpectedly")
+            raise
+
+
+def make_server(app, port=0):
+    token = secrets.token_urlsafe(24)
+    page = resources.files(__package__).joinpath("web/index.html").read_bytes()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def _send(self, status, body, kind="application/json"):
+            self.send_response(status)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+                "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+            )
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, status, value):
+            self._send(status, json.dumps(value).encode())
+
+        def _allowed(self):
+            # Other websites can reach a local port, so check the host and a secret only our page has.
+            port = self.server.server_address[1]
+            if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+                return False
+            sent = self.headers.get("X-Token", "")
+            return hmac.compare_digest(sent.encode(), token.encode())
+
+        def do_GET(self):
+            if self.path == "/":
+                self._send(200, page, "text/html; charset=utf-8")
+                return
+            self._answer({
+                r"/api/device": app.device,
+                r"/api/job": app.job,
+                r"/api/firmware/([a-z0-9_-]+)": app.releases,
+                r"/api/firmware/([a-z0-9_-]+)/changes/([0-9.]+)/([0-9.]+)": app.changes,
+            })
+
+        def do_POST(self):
+            self._answer({r"/api/firmware/([a-z0-9_-]+)/download/([0-9.]+)": app.start_download})
+
+        def _answer(self, routes):
+            if not self._allowed():
+                self._json(403, {"error": "open the app from the link it printed"})
+                return
+            for pattern, action in routes.items():
+                if match := re.fullmatch(pattern, self.path):
+                    try:
+                        self._json(200, action(*match.groups()))
+                    except EXPECTED as e:
+                        self._json(502, {"error": str(e)})
+                    return
+            self._json(404, {"error": "not found"})
+
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    # The part after # stays in the browser, so the token is not sent in the page request.
+    return server, f"http://127.0.0.1:{server.server_address[1]}/#{token}"
