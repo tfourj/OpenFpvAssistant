@@ -41,3 +41,14 @@ Name: "{autoprograms}\{#Name}"; Filename: "{app}\{#Name}.exe"
 
 [Run]
 Filename: "{app}\{#Name}.exe"; Flags: nowait skipifsilent
+
+[Code]
+const
+  BM_CLICK = $00F5;
+
+// Setup stops at this page even if it is disabled, when there is no other page to see.
+procedure CurPageChanged(PageID: Integer);
+begin
+  if (PageID = wpReady) and not WizardSilent then
+    PostMessage(WizardForm.NextButton.Handle, BM_CLICK, 0, 0);
+end;
