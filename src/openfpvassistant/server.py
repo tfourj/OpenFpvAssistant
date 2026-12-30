@@ -202,6 +202,8 @@ class App:
             if self._install.get("phase") == "install" or not self._updating():
                 raise update.UpdateError("there is nothing to cancel, or the installation has already started")
             self._cancelled = True
+            self._install.update(state="running", step="Stopping", percent=None)
+            self._install.pop("id", None)
         self._answered.set()
         return self.installation()
 

@@ -286,7 +286,8 @@ def test_demo_update(client, monkeypatch):
 def test_update_is_cancelled_before_installing(client):
     post(client, "start", **CHOSEN)
     follow_update(client, "confirm")
-    assert post(client, "cancel")[0] == 200
+    status, state = post(client, "cancel")
+    assert (status, state["state"]) == (200, "running") and "id" not in state
     state = follow_update(client, "failed")
     assert "nothing was installed" in state["error"] and state["started"] is False
     assert not client.app._demo_goggles.updated
