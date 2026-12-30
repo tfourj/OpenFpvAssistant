@@ -19,13 +19,13 @@ from importlib import resources
 
 from . import __version__, about, account, activation, assistant, connected, firmware, known, log, login
 from . import releases as app_releases
-from . import signing, simulator, udev, update
+from . import signing, simulator, update
 from .activator import Activator, BlockReader
 from .cache import Cache, files_size
 from .device import MODULES, NO_PACKAGE, Device, DeviceError, use_connected
 from .settings import Settings
 from .simulator import SimulatedServer
-from .transport import TransportError, list_connected
+from .transport import TransportError, list_connected, usb_access
 
 EXPECTED = (
     firmware.FirmwareError, signing.SigningError, account.AccountError, login.LoginError,
@@ -123,8 +123,8 @@ class App:
             self._usb.release()
 
     def usb_access(self):
-        """Say whether Linux lets the app open devices, or None where nothing is needed."""
-        return udev.status([] if self.demo else [port["name"] for port in self.ports()["ports"]])
+        """Say whether the system lets the app open devices, or None where nothing is needed."""
+        return usb_access([] if self.demo else self.ports()["ports"])
 
     def files(self):
         """Say whether the files from DJI Assistant 2 are there, and how getting them goes."""

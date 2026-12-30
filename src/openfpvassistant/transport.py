@@ -5,13 +5,14 @@ import errno
 import time
 from dataclasses import dataclass
 
-from . import udev
+from . import log, udev, windriver
 
 VENDOR = 0x2CA3
 BAUD_RATE = 115200
 READ_SIZE = 16384
 NOT_RESPONDING = "the device is not responding, turn it on and reconnect the cable"
 NO_ACCESS = "no permission to open the device, add the udev rule from Settings and reconnect it"
+NO_DRIVER = "Windows has no driver for this device that the app can use, see USB driver in Settings"
 RESET_WAIT = 8.0
 
 
@@ -94,6 +95,16 @@ def _is_refused(error):
     return udev.is_needed() and error.errno == errno.EACCES
 
 
+def usb_access(ports):
+    """Return what Settings shows about opening the listed ports, or None where nothing is needed."""
+    if windriver.is_needed():
+        products = {port["product"] for port in ports if port["kind"] == "usb"}
+        interfaces = {product: ENDPOINTS.get(product, DEFAULT_ENDPOINTS).interface for product in products}
+        return {"system": "windows"} | windriver.status(VENDOR, interfaces)
+    access = udev.status([port["name"] for port in ports])
+    return access and {"system": "linux"} | access
+
+
 def reset_stuck(port):
     """Reset the USB link, as replugging the cable would, and return the port once it is back."""
     import usb.core
@@ -147,6 +158,11 @@ class BulkTransport:
         except usb.core.USBError as e:
             if _is_refused(e):
                 raise TransportError(NO_ACCESS)
+            # libusb's answer when no interface has a driver it can use.
+            if windriver.is_needed() and e.errno == errno.ENOENT:
+                found = windriver.drivers(VENDOR, device.idProduct)
+                log.add("usb", f"drivers of the interfaces: {windriver.describe(found)}")
+                raise TransportError(NO_DRIVER)
             raise TransportError(f"cannot open the USB interface, is another app using it? ({e})")
 
     def write(self, data):
