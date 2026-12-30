@@ -14,7 +14,9 @@ from openfpvassistant.activation_server import DJI, ActivationServer
 from openfpvassistant.activator import Activator, BlockReader
 from openfpvassistant.device import DeviceError
 from openfpvassistant.duml import Decoder
-from openfpvassistant.simulator import ACTIVATION, REFUSED, SimulatedGoggles, SimulatedServer
+from openfpvassistant.simulator import (
+    ACTIVATION, AIR_UNIT_ACTIVATION, AIR_UNIT_RESTART, REFUSED, SimulatedGoggles, SimulatedServer,
+)
 
 
 def goggles(**values):
@@ -78,7 +80,7 @@ def test_never_mixes_real_and_pretend():
     dji, local = ActivationServer(DJI, b"key"), ActivationServer("http://127.0.0.1:1", b"key")
     refused = [(real, local), (real, SimulatedServer()), (goggles(), dji), (Subclass(), dji), (object(), dji)]
     for pair in refused:
-        with pytest.raises(TypeError, match="real goggles need DJI's server"):
+        with pytest.raises(TypeError, match="real devices need DJI's server"):
             Activator(*pair)
     Activator(real, dji)
 
@@ -95,7 +97,7 @@ def test_sends_what_assistant_sends():
 
 def test_refuses_other_goggles_than_confirmed():
     pretend, server = goggles(), SimulatedServer()
-    with pytest.raises(DeviceError, match="not the goggles"):
+    with pytest.raises(DeviceError, match="not the device"):
         activator(pretend, server).activate("12345", serial="OTHER")
     assert actions(pretend) == [] and server.received == []
 
@@ -109,11 +111,10 @@ def test_an_unreadable_release_is_sent_like_assistant_does():
     assert b"00.00.0000" in base64.b64decode(data)
 
 
-@pytest.mark.parametrize("pretend, message", [
-    (goggles(activated=True), "already activated"),
-    (goggles(board=b"zv902 gl Ver.A"), "not known for zv902"),
-])
-def test_stops_before_sending_anything(pretend, message):
+@pytest.mark.parametrize("activated, message", [(True, "already activated"), (False, "not known for zv300")])
+def test_stops_before_sending_anything(monkeypatch, activated, message):
+    monkeypatch.delitem(activation.PRODUCT_TYPES, "zv300")
+    pretend = goggles(activated=activated)
     with pytest.raises(DeviceError, match=message):
         activator(pretend).activate("12345")
     assert actions(pretend) == []
@@ -168,8 +169,42 @@ def test_stops_at_the_first_refused_block():
 def test_checks_the_status_afterwards():
     pretend = goggles()
     pretend._accept_block = lambda payload: b"\0"
-    with pytest.raises(DeviceError, match="still report not activated"):
+    with pytest.raises(DeviceError, match="still reports not activated"):
         activator(pretend).activate("12345")
+
+
+@pytest.mark.parametrize("board, module, sent, package", [
+    (b"zv902 gl Ver.A", ACTIVATION, [153, 156, b"zv902_gl"], b"01.00.0700"),
+    # The Air Unit does not tell its release.
+    (b"za530 Ver.A", AIR_UNIT_ACTIVATION, [140, 136, b"za530"], b"00.00.0000"),
+])
+def test_activates_other_devices(board, module, sent, package):
+    pretend, server = goggles(board=board), SimulatedServer()
+    assert activator(pretend, server).activate("12345").activated
+    packets = [p for p in pretend.received if p.command == 0x32 and not p.is_reply]
+    assert {p.receiver for p in packets} == {module} and [p.payload[0] for p in packets if p.payload[0] != 0x31] == [
+        0x35, 0x37, 0x37,
+    ]
+    data = parse_qs(server.received[0][0].decode())["data"][0]
+    message = activation.decode_message(activation.decode_message(base64.b64decode(data))[7][0])
+    assert [message[n][0] for n in (3, 4, 7)] == sent and message[5] == [package]
+
+
+def test_only_the_air_unit_is_restarted():
+    unit, other = goggles(board=b"za530 Ver.A"), goggles(board=b"zv902 gl Ver.A")
+    for pretend in (unit, other):
+        activator(pretend).activate("12345")
+    assert unit.told_to_restart and unit.received[-1].receiver == AIR_UNIT_RESTART
+    assert (unit.received[-1].command, unit.received[-1].payload) == (0x0B, bytes(14))
+    assert all(p.command != 0x0B for p in other.received)
+
+
+def test_refused_block_does_not_restart():
+    pretend = goggles(board=b"za530 Ver.A")
+    pretend._accept_block = lambda payload: REFUSED
+    with pytest.raises(ActivationError):
+        activator(pretend).activate("12345")
+    assert not pretend.told_to_restart
 
 
 def test_command(capsys):

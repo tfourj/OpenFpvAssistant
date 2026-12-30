@@ -31,7 +31,7 @@ def read(device):
 
 
 def check(device, progress=lambda text: None):
-    """Return the info and release of goggles that can be activated."""
+    """Return the info and release of a device that can be activated."""
     progress("Reading the serial number and activation status")
     info = device.check()
     if not info.serial:
@@ -51,7 +51,7 @@ def find(service=None, progress=lambda text: None):
 
 
 def activate(found, progress):
-    """Activate exactly the goggles that were found."""
+    """Activate exactly the device that was found."""
     saved = account.reply_file()
     server = ActivationServer(DJI, found.key)
     accepted = False
@@ -71,13 +71,13 @@ def activate(found, progress):
             raise DeviceError(f"{e}. DJI had accepted the request, its reply is kept in {saved}")
         raise
     if info is None:
-        raise DeviceError("the goggles were disconnected, nothing was sent to DJI")
+        raise DeviceError("the device was disconnected, nothing was sent to DJI")
     os.remove(saved)
     return info
 
 
 def install(package, serial, progress, confirm):
-    """Update the goggles with this serial number. confirm is asked before anything is installed."""
+    """Update the device with this serial number. confirm is asked before anything is installed."""
     def run(installer):
         installer.install(package, serial, progress, confirm)
         return True

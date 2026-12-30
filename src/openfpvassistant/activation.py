@@ -21,16 +21,22 @@ APP_VERSION = "2.1.43.0"
 ENCRYPTION_AES = 1
 PLATFORM_PC = 3
 
-# product_type and sub_product_type, from Assistant's settings for each product.
-# Product type, sub type and device name. The sub type is the activation module, 4 << 5 | 0x1C.
-PRODUCT_TYPES = {"zv300": (135, 156, "zv300_gl")}
+# Product type, sub type and device name, from Assistant's settings for each product. The sub type is the activation
+# module, 4 << 5 | 0x1C on goggles and 4 << 5 | 8 on an Air Unit.
+PRODUCT_TYPES = {
+    "zv300": (135, 156, "zv300_gl"),
+    "zv902": (153, 156, "zv902_gl"),
+    "za530": (140, 136, "za530"),
+}
+# Those an activation was tried on.
+TRIED_PRODUCTS = ("zv300",)
 
 STEPS = {
-    1: "the goggles sent no activation blocks, so nothing was sent to DJI",
+    1: "the device sent no activation blocks, so nothing was sent to DJI",
     2: "the server did not accept the request",
     3: "the server's reply could not be read",
     4: "the activation data in the server's reply could not be read",
-    5: "the goggles refused an activation block",
+    5: "the device refused an activation block",
     6: "the server's reply had no activation blocks",
 }
 

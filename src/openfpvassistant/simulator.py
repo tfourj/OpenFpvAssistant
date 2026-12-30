@@ -19,6 +19,7 @@ ANY = Address(0x1F)
 SYSTEM = Address(0x1C, 5)
 AIR_UNIT = Address(8, 2)
 AIR_UNIT_ACTIVATION = Address(8, 4)
+AIR_UNIT_RESTART = Address(8, 1)
 ACTIVATION = Address(0x1C, 4)
 PACKAGE = Address(0x0F, 2)
 PC = Address(0x0A, 1)
@@ -54,6 +55,8 @@ class SimulatedGoggles:
 
     def __init__(self, activated=True, serial=b"DEMO0000000000", board=b"zv902 gl Ver.A"):
         self.activated = activated
+        # Whether it was told to restart, as Assistant does with an Air Unit after its activation.
+        self.told_to_restart = False
         self.serial = serial
         self.board = board
         self.is_air_unit = board.startswith(b"za530")
@@ -142,6 +145,9 @@ class SimulatedGoggles:
             return self._answer_config(*struct.unpack("<II", packet.payload[1:]))
         if command == (0, 0x32) and packet.receiver == self._activation and packet.payload:
             return self._answer_activation(packet.payload)
+        if self.is_air_unit and (*command, packet.receiver) == (0, 0x0B, AIR_UNIT_RESTART):
+            self.told_to_restart = packet.payload == bytes(14)
+            return b"\0" if self.told_to_restart else REFUSED
         if packet.command_set == 0 and packet.receiver == self._updater and packet.payload:
             if self.is_air_unit and not self.ways and packet.command != 0x41:
                 return self._answer_simple_update(packet.command, packet.payload)
