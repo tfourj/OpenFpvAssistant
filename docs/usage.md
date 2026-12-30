@@ -31,6 +31,20 @@ Close DJI Assistant 2 before connecting a device, since only one app can use the
 nothing, the app resets its USB link once. Downloads go to `firmware` in the [app's folder](#logs), or to another one
 with `--folder`. A module is kept only when its size and MD5 match DJI's config.
 
+## USB access on Linux
+
+Linux only lets you open the device without root once a udev rule allows it. The app asks once a device is
+connected: choose **Allow**, and the system may ask for your password. To do it yourself instead, run this and reconnect
+the device:
+
+```sh
+sudo tee /etc/udev/rules.d/70-dji-usb.rules <<'EOF'
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="2ca3", TAG+="uaccess"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2ca3", TAG+="uaccess"
+EOF
+sudo udevadm control --reload
+```
+
 ## USB driver on Windows
 
 The app works with the driver that DJI Assistant 2 (Consumer Drones Series) installs and with WinUSB, which comes with

@@ -28,7 +28,7 @@ for FPV goggles and air units. It does not replace the older FPV Series app.
 | Sign in to a DJI account | ✅ Works, with Google's captcha when DJI asks for it |
 | Activate a device | ✅ Works on a Goggles N3<br>❓ Not tried on a Goggles 3, O4 Air Unit or O4 Air Unit Pro<br>See [how it works](docs/protocol.md#activation) |
 | Tell about new versions of the app | ✅ Works, also for beta versions |
-| Install an update | ✅ Works on a Goggles N3, tried between 01.00.0100, 01.00.0900 and 01.00.1000, also back to an older version<br>❓ Not tried on a Goggles 3, O4 Air Unit or O4 Air Unit Pro<br>See [how it works](docs/protocol.md#update) |
+| Install an update | ✅ Works on a Goggles N3, tried between 01.00.0100, 01.00.0900, 01.00.1000 and 01.00.1500, also back to an older version<br>❓ Not tried on a Goggles 3, O4 Air Unit or O4 Air Unit Pro<br>See [how it works](docs/protocol.md#update) |
 
 ## Compatibility
 
@@ -46,7 +46,7 @@ for FPV goggles and air units. It does not replace the older FPV Series app.
 |---|---|
 | macOS | ✅ |
 | Windows | ✅ |
-| Linux | ❓ |
+| Linux | ✅ |
 
 ## Install
 
@@ -58,7 +58,7 @@ the system warns on the first start.
 | macOS, Apple Silicon | `macos-arm64.dmg` | Open it and drag the app to **Applications**. Start it, then allow it under **System Settings > Privacy & Security** |
 | Windows | `windows-x64-setup.exe` | Start it and choose **Install**. If Windows warns, choose **More info > Run anyway**. Without DJI Assistant 2, choose a [USB driver](docs/usage.md#usb-driver-on-windows) once |
 | Windows, portable | `windows-x64-portable.zip` | Extract it and start `OpenFpvAssistant.exe`. Settings are saved in `%APPDATA%`, as with the installer |
-| Linux | `linux-x64.tar.gz` | Extract it and start `OpenFpvAssistant` in the folder |
+| Linux | `linux-x64.tar.gz` | Extract it and start `OpenFpvAssistant` in the folder. Allow [USB access](docs/usage.md#usb-access-on-linux) once |
 
 To update on Windows, start the new installer. It asks to close the app if it is open. Uninstalling keeps your settings and downloads.
 

@@ -22,7 +22,7 @@ def library(start):
     events = SimpleNamespace(closing=Event())
     return SimpleNamespace(
         create_window=lambda *args, **options: SimpleNamespace(events=events),
-        start=lambda icon: start(events), errors=SimpleNamespace(WebViewException=Error),
+        start=lambda icon, gui: start(events), errors=SimpleNamespace(WebViewException=Error),
     )
 
 
@@ -68,3 +68,22 @@ def test_no_window_when_not_wanted(monkeypatch, tmp_path, option):
     server = SimpleNamespace(serve_forever=lambda: None, server_close=lambda: None)
     monkeypatch.setattr(cli, "make_server", lambda app, port: (server, "http://127.0.0.1/"))
     assert cli.main(["app", "--demo", option, "--folder", str(tmp_path)]) == 0
+
+
+def test_only_the_own_page_may_copy_in_qt(monkeypatch):
+    class Page:
+        Feature = SimpleNamespace(ClipboardReadWrite="copy")
+        PermissionPolicy = SimpleNamespace(PermissionGrantedByUser="granted", PermissionDeniedByUser="denied")
+
+    view = SimpleNamespace(WebPage=type("WebPage", (), {}))
+    qt = SimpleNamespace(is_webengine=True, QWebPage=Page, BrowserView=view)
+    monkeypatch.setitem(sys.modules, "webview", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "webview.platforms", SimpleNamespace(qt=qt))
+    assert window._use_qt("http://127.0.0.1:81/#token")
+    answers = []
+    page = view.WebPage()
+    page.setFeaturePermission = lambda origin, feature, policy: answers.append(policy)
+    own, other = (SimpleNamespace(host=lambda: "127.0.0.1", port=lambda port=port: port) for port in (81, 82))
+    for origin, feature in ((own, "copy"), (other, "copy"), (own, "camera")):
+        page.onFeaturePermissionRequested(origin, feature)
+    assert answers == ["granted", "denied", "denied"]

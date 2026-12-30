@@ -5,12 +5,13 @@ import errno
 import time
 from dataclasses import dataclass
 
-from . import log, windriver
+from . import log, udev, windriver
 
 VENDOR = 0x2CA3
 BAUD_RATE = 115200
 READ_SIZE = 16384
 NOT_RESPONDING = "the device is not responding, turn it on and reconnect the cable"
+NO_ACCESS = "no permission to open the device, allow USB access in Settings"
 NO_DRIVER = "Windows has no driver for this device that the app can use, see USB driver in Settings"
 RESET_WAIT = 8.0
 
@@ -110,13 +111,18 @@ def _find_serial():
     return [Port("serial", p.device, p.pid, None) for p in found if not p.device.startswith("/dev/tty.")]
 
 
+def _is_refused(error):
+    return udev.is_needed() and error.errno == errno.EACCES
+
+
 def usb_access(ports):
     """Return what Settings shows about opening the listed ports, or None where nothing is needed."""
     if windriver.is_needed():
         products = {port["product"] for port in ports if port["kind"] == "usb"}
         interfaces = {product: find_endpoints(product).interface for product in products}
         return {"system": "windows"} | windriver.status(VENDOR, interfaces)
-    return None
+    access = udev.status([port["name"] for port in ports])
+    return access and {"system": "linux"} | access
 
 
 def reset_stuck(port):
@@ -170,6 +176,8 @@ class BulkTransport:
                 raise TransportError(f"product {device.idProduct:#06x} has no known control interface")
             usb.util.claim_interface(device, self._endpoints.interface)
         except usb.core.USBError as e:
+            if _is_refused(e):
+                raise TransportError(NO_ACCESS)
             # libusb's answer when no interface has a driver it can use.
             if windriver.is_needed() and e.errno == errno.ENOENT:
                 found = windriver.drivers(VENDOR, device.idProduct)
@@ -205,6 +213,8 @@ class SerialTransport:
         try:
             self._port = serial.Serial(name, BAUD_RATE, timeout=0.1, write_timeout=1)
         except (serial.SerialException, OSError) as e:
+            if _is_refused(e):
+                raise TransportError(NO_ACCESS)
             raise TransportError(f"cannot open {name}: {e}")
 
     def write(self, data):

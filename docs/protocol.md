@@ -101,6 +101,7 @@ From the code of Assistant and of the updater on a Goggles 3 with 01.00.1600. Th
 | 01.00.0100 | 01.00.0900 | macOS |
 | 01.00.0900 | 01.00.1000 | Windows, driver from DJI Assistant 2 |
 | 01.00.1000 | 01.00.0900 | Windows, WinUSB |
+| 01.00.0900 | 01.00.1500 | Linux |
 
 The updater is module `0x1C`:5.
 
@@ -170,7 +171,8 @@ block left out and `0xF5` without any blocks. The file can then be started again
 option. With it, the reports came and all 222 MB arrived in 33 seconds.
 
 The N3 has a USB network interface of the RNDIS kind, interfaces 0 and 1. macOS has no driver for it, so Assistant comes
-with the HoRNDIS kernel extension. This app talks to the interface directly instead, with its own small TCP client.
+with the HoRNDIS kernel extension. This app talks to the interface directly instead, with its own small TCP client. On
+Linux, the system's driver is taken off the interface meanwhile.
 
 The goggles are `192.168.60.2` and the computer can use any other address there. Their FTP server on port 21 also runs
 outside update mode. On the N3 it greets with `220 Hello!`. Uploading was not tried.
