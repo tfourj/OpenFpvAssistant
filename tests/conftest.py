@@ -1,9 +1,11 @@
+import http.client
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from openfpvassistant import account, log
+from openfpvassistant import account, assistant, log, signing
+from openfpvassistant.server import App, make_server
 
 
 @pytest.fixture(autouse=True)
@@ -49,6 +51,58 @@ def serve():
         threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
         servers.append(server)
         return f"http://127.0.0.1:{server.server_address[1]}", requests
+
+    yield start
+    for server in servers:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(signing, "read_signing_value", lambda path=None: "KEY")
+    app = App(str(tmp_path), demo=True)
+    server, url = make_server(app)
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+    token = url.split("#")[1]
+
+    def request(path, method="GET", body=None, **headers):
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
+        connection.request(method, path, body, headers={"X-Token": token} | headers)
+        reply = connection.getresponse()
+        return reply.status, reply.read()
+
+    request.app = app
+    yield request
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.fixture
+def serve_file(monkeypatch):
+    """Serve a made-up installer instead of DJI's."""
+    servers = []
+
+    def start(data):
+        asked = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                asked.append(self.path)
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+        servers.append(server)
+        address = f"http://127.0.0.1:{server.server_address[1]}/DJI.pkg"
+        monkeypatch.setattr(assistant, "INSTALLER", address)
+        return address, asked
 
     yield start
     for server in servers:

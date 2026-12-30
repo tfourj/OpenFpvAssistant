@@ -109,6 +109,8 @@ def read_strings(path, symbol):
     try:
         with open(path, "rb") as f:
             data = f.read()
+    except FileNotFoundError:
+        raise SigningError("the files from DJI Assistant 2 are missing, add them on the start page of the app")
     except OSError as e:
         raise SigningError(f"cannot read DJI Assistant 2: {e}")
     return decode_strings(data, *find_symbol(data, symbol))

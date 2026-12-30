@@ -11,10 +11,11 @@ import tempfile
 import threading
 import traceback
 from dataclasses import asdict
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 
-from . import account, activation, connected, firmware, known, log, login, signing, simulator, update
+from . import account, activation, assistant, connected, firmware, known, log, login, signing, simulator, update
 from .activator import Activator, BlockReader
 from .cache import Cache
 from .device import MODULES, NO_PACKAGE, Device, DeviceError, use_connected
@@ -23,16 +24,18 @@ from .transport import TransportError
 
 EXPECTED = (
     firmware.FirmwareError, signing.SigningError, account.AccountError, login.LoginError,
-    DeviceError, TransportError, update.UpdateError, OSError,
+    DeviceError, TransportError, update.UpdateError, assistant.AssistantError, OSError,
 )
 MAX_BODY = 16 * 1024
+# DJI's installer has 567 MB.
+MAX_INSTALLER = 2 * 1024 ** 3
 # States of a download that has not ended.
 ACTIVE = ("waiting", "running", "stopping")
 # Opens a folder, and what the button for it says.
 FILE_MANAGERS = {"darwin": ("open", "Show in Finder"), "win32": ("explorer", "Show in Explorer")}
 OTHER_FILE_MANAGER = ("xdg-open", "Show in folder")
 # The page asks for these again and again while something runs.
-POLLED = ("/api/downloads", "/api/activation", "/api/activation/reading", "/api/update")
+POLLED = ("/api/assistant", "/api/downloads", "/api/activation", "/api/activation/reading", "/api/update")
 
 
 class Stopped(Exception):
@@ -55,6 +58,8 @@ class App:
         self._install = {"state": "idle"}
         self._cancelled = False
         self._answered = threading.Event()
+        self._files = {"state": "idle"}
+        self._ready = False
         self._demo_signed_in = None
         # demo can name the product to pretend.
         self._demo_device = simulator.make_demo(demo if isinstance(demo, str) else "zv300")
@@ -71,6 +76,59 @@ class App:
         device = asdict(info) | {"release": release} if info else None
         activates = bool(info and info.product in activation.PRODUCT_TYPES)
         return {"device": device, "demo": self.demo, "updates": updates, "tried": tried, "activates": activates}
+
+    def files(self):
+        """Say whether the files from DJI Assistant 2 are there, and how getting them goes."""
+        with self._lock:
+            files = dict(self._files)
+        if not self._ready and files["state"] != "running":
+            self._ready = assistant.is_ready(self.service)
+        return files | {"ready": self._ready}
+
+    def _begin_files(self):
+        with self._lock:
+            if self._files["state"] == "running":
+                raise assistant.AssistantError("the files are already being read")
+            self._files = {"state": "running", "size": 0, "cancelled": False}
+
+    def _end_files(self, get):
+        """Run get, which returns the path of the saved DJIService."""
+        result = {"state": "failed"}
+        try:
+            self.service = get()
+            result = {"state": "done"}
+        except Stopped:
+            result = {"state": "idle"}
+        except EXPECTED as e:
+            log.add("error", str(e))
+            result["error"] = str(e)
+        finally:
+            with self._lock:
+                self._files = result
+
+    def download_files(self):
+        def progress(size):
+            with self._lock:
+                self._files["size"] = size
+                if self._files["cancelled"]:
+                    raise Stopped()
+
+        self._begin_files()
+        get = partial(assistant.download, progress)
+        threading.Thread(target=self._end_files, args=(get,), daemon=True).start()
+        return self.files()
+
+    def cancel_files(self):
+        with self._lock:
+            if self._files["state"] == "running":
+                self._files["cancelled"] = True
+        return self.files()
+
+    def take_files(self, more):
+        """Take the files from an installer the page sends."""
+        self._begin_files()
+        self._end_files(lambda: assistant.save(assistant.read_installer(more)))
+        return self.files()
 
     def account(self):
         """Say whether a user ID is available and where it came from, without the ID itself."""
@@ -476,6 +534,7 @@ def make_server(app, port=0):
                 r"/api/device": app.device,
                 r"/api/downloads": app.queue,
                 r"/api/logs/([0-9]{1,15})": lambda after: {"entries": log.entries(int(after)), "file": log.saved_to()},
+                r"/api/assistant": app.files,
                 r"/api/account": app.account,
                 r"/api/activation": app.activation,
                 r"/api/update": app.installation,
@@ -497,6 +556,9 @@ def make_server(app, port=0):
                     lambda product, version: app.start_download(product, version, again=True),
                 r"/api/firmware/([a-z0-9_-]+)/show/([0-9.]+)": app.show_download,
                 r"/api/firmware/([a-z0-9_-]+)/remove/([0-9.]+)": app.remove_download,
+                r"/api/assistant/download": app.download_files,
+                r"/api/assistant/cancel": app.cancel_files,
+                r"/api/assistant/installer": self._take_installer,
                 r"/api/account/sign-in": lambda: app.sign_in(self._body()),
                 r"/api/account/sign-out": app.sign_out,
                 r"/api/account/use/(app|assistant)": app.use_account,
@@ -506,6 +568,25 @@ def make_server(app, port=0):
                 r"/api/update/install": lambda: app.confirm_installation(self._body()),
                 r"/api/update/cancel": app.cancel_installation,
             })
+
+        def _take_installer(self):
+            length = self.headers.get("Content-Length", "")
+            if not length.isdecimal() or int(length) > MAX_INSTALLER:
+                raise assistant.AssistantError("the file is too large")
+            left = int(length)
+
+            def more():
+                nonlocal left
+                data = self.rfile.read(min(left, assistant.CHUNK))
+                left -= len(data)
+                return data
+
+            try:
+                return app.take_files(more)
+            finally:
+                # The page only gets the answer once everything it sends was read.
+                while more():
+                    pass
 
         def _body(self):
             length = self.headers.get("Content-Length", "")

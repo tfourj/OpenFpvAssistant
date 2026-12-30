@@ -46,6 +46,10 @@ def cache_folder():
     return os.path.join(os.path.dirname(account_file()), "cache")
 
 
+def assistant_folder():
+    return os.path.join(os.path.dirname(account_file()), "assistant")
+
+
 def _load():
     try:
         with open(account_file(), encoding="utf-8") as f:

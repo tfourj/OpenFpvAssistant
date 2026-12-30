@@ -1,4 +1,3 @@
-import http.client
 import json
 import os
 import threading
@@ -6,29 +5,9 @@ import time
 
 import pytest
 
-from openfpvassistant import account, connected, firmware, known, login, server, signing, simulator, update
+from openfpvassistant import account, connected, firmware, known, login, server, simulator, update
 from openfpvassistant.device import DeviceError, DeviceInfo
-from openfpvassistant.server import App, make_server
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setattr(signing, "read_signing_value", lambda path=None: "KEY")
-    app = App(str(tmp_path), demo=True)
-    server, url = make_server(app)
-    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
-    token = url.split("#")[1]
-
-    def request(path, method="GET", body=None, **headers):
-        connection = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
-        connection.request(method, path, body, headers={"X-Token": token} | headers)
-        reply = connection.getresponse()
-        return reply.status, reply.read()
-
-    request.app = app
-    yield request
-    server.shutdown()
-    server.server_close()
+from openfpvassistant.server import App
 
 
 def test_page_and_device(client):

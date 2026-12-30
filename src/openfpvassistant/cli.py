@@ -8,7 +8,7 @@ import traceback
 import webbrowser
 from dataclasses import asdict
 
-from . import account, activation, connected, firmware, log, signing, simulator, update, window
+from . import account, activation, assistant, connected, firmware, log, signing, simulator, update, window
 from .activator import Activator, BlockReader
 from .device import NO_PACKAGE, DeviceError, listen_connected, read_connected, use_connected
 from .server import EXPECTED, App, make_server
@@ -295,6 +295,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command is None:
         args = parser.parse_args([*argv, "app"])
+    args.service = assistant.find_service(args.service)
     if not getattr(args, "demo", False):
         log.save_to(account.log_file())
     log.add("app", f"started {args.command}")
