@@ -1,4 +1,5 @@
 import argparse
+import getpass
 import json
 import os
 import sys
@@ -52,7 +53,7 @@ def describe_block(packet, info, user_id, now):
 
 
 def run_blocks(args):
-    user_id = account.read_user_id(args.service)
+    user_id = account.current_user_id(args.service)[0]
 
     def read(device):
         info, now, blocks = device.read_blocks(user_id, print)
@@ -70,14 +71,26 @@ def run_blocks(args):
     print(f"Activated: { {True: 'yes', False: 'no', None: 'unknown'}[activated] }\nNothing was sent to DJI")
 
 
+def run_sign_in(args):
+    name = input("DJI account email: ")
+    account.sign_in(name, getpass.getpass("Password: "), args.service)
+    print("Signed in, only the user ID was saved")
+
+
+def run_sign_out(args):
+    account.sign_out()
+    print("Signed out here, DJI Assistant 2 keeps its own sign in")
+
+
 def run_activate(args):
     if args.blocks:
         run_blocks(args)
         return
     if args.check:
         signing.read_activation_key(args.service)
-        account.read_user_id(args.service)
-        print("Signing key: found\nUser ID: found\nNothing was sent")
+        source = account.current_user_id(args.service)[1]
+        place = "this app" if source == "app" else "DJI Assistant 2"
+        print(f"Signing key: found\nUser ID: found, from {place}\nNothing was sent")
         return
     if not args.demo:
         raise DeviceError("activating real goggles is not supported yet, use --demo to try it on pretend ones")
@@ -159,6 +172,8 @@ def main(argv=None):
     app = add("app", run_app, "open the app window (default)")
     info = add("info", run_info, "show the connected device")
     info.add_argument("--json", action="store_true", help="also includes the serial number")
+    add("sign-in", run_sign_in, "sign in to your DJI account")
+    add("sign-out", run_sign_out, "forget the user ID saved by sign-in")
     listen = add("listen", run_listen, "show what the device sends on its own, answering nothing")
     listen.add_argument("--seconds", type=int, default=30)
     activate = add("activate", run_activate, "try an activation on pretend goggles")

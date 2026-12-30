@@ -6,6 +6,7 @@ An open source replacement for DJI Assistant 2, starting with the DJI Goggles 3.
 |---|---|
 | List, compare and download firmware | Works |
 | Show product, firmware module, serial number and activation status | Works, checked on a Goggles 3 and a Goggles N3 |
+| Sign in to a DJI account | Built from the code, not tried with DJI yet |
 | Install an update | Not included, [traced in part](docs/protocol.md#update) |
 | Activate | Pretend goggles only, [traced from the code](docs/protocol.md#activation) |
 
@@ -33,7 +34,7 @@ export OPENDJI_SERVICE=path/to/DJIService
 ```
 
 The app reads the value DJI's server checks requests with from that file. The value is never shown or saved, and it is
-not in this repo. No login or serial number is sent.
+not in this repo. Firmware requests send no login or serial number.
 
 ## Use
 
@@ -41,6 +42,8 @@ not in this repo. No login or serial number is sent.
 opendjiassistant                                  # app window
 opendjiassistant app --demo                       # app window with pretend goggles
 opendjiassistant info                             # connected device
+opendjiassistant sign-in                          # asks for your DJI email and password
+opendjiassistant sign-out
 opendjiassistant listen                           # what the device sends on its own
 opendjiassistant activate --check                 # can the key and user ID be read, sends nothing
 opendjiassistant activate --blocks                # send connected goggles your user ID, then stop
@@ -53,6 +56,9 @@ opendjiassistant download 01.00.1700
 Close DJI Assistant 2 before connecting a device, since only one app can use the USB interface. If the device answers
 nothing, the app resets its USB link once. Downloads go to
 `~/Downloads`, and a module is kept only when its size and MD5 match DJI's config.
+
+Signing in sends the email and password once to DJI's account server. Only the user ID is saved. Without a sign in here,
+the app uses the account from DJI Assistant 2. If DJI asks for a captcha, sign in there instead.
 
 ## Test
 

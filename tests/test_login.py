@@ -4,7 +4,7 @@ import urllib.parse
 
 import pytest
 
-from opendjiassistant import account, login, signing
+from opendjiassistant import account, cli, login, signing
 from opendjiassistant.account import AccountError
 from opendjiassistant.login import LoginError
 
@@ -126,6 +126,17 @@ def test_other_assistant_version(monkeypatch, strings):
     monkeypatch.setattr(signing, "read_strings", lambda *args: strings)
     with pytest.raises(signing.SigningError, match="not supported"):
         login.read_login_key("DJIService")
+
+
+def test_commands(dji, monkeypatch, capsys):
+    dji()
+    monkeypatch.setattr("builtins.input", lambda text: "a@example.com")
+    monkeypatch.setattr(cli.getpass, "getpass", lambda text: "hunter2")
+    assert cli.main(["sign-in"]) == 0
+    assert cli.main(["sign-out"]) == 0
+    out = capsys.readouterr().out
+    assert not any(value in out for value in ("hunter2", TOKEN, "1234567890123456789"))
+    assert account.saved_user_id() is None
 
 
 def test_no_account_anywhere(monkeypatch, tmp_path):
