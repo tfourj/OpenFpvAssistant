@@ -75,7 +75,7 @@
     transition: background-color .12s, border-color .12s, color .12s;
   }
   button:hover:not(:disabled) { border-color: var(--accent); background: #32373e; }
-  #status-rows ol + button { margin: 8px 0; }
+  #status-rows ol + .choices { margin: 8px 0; }
   .choices { display: inline-flex; flex-wrap: wrap; gap: 6px; }
   .choices button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
   button:has(> .icon) { display: inline-flex; align-items: center; gap: 8px; }
@@ -1410,14 +1410,64 @@ const driverNames = { auto: "Automatic", winusb: "WinUSB", dji: "DJI Assistant 2
 // The choice whose steps are open, so they stay open when the status is updated.
 let openSteps = null;
 
+// Kept here, so an update of the status does not lose what is going on.
+const zadig = { saved: null, newer: null, busy: "", error: null };
+
+/** Runs one step with Zadig and shows how it went. */
+async function runZadig(busy, action) {
+  Object.assign(zadig, { busy, error: null });
+  refreshStatus();
+  try { await action(); }
+  catch (error) { zadig.error = error; }
+  zadig.busy = "";
+  await refreshStatus();
+}
+
+const downloadZadig = async () => {
+  await api("zadig/download", "POST");
+  zadig.newer = null;
+};
+
+const openZadig = async () => {
+  zadig.newer = null;
+  await api("zadig/open", "POST");
+};
+
+/** Asks before a saved Zadig is replaced with a newer one. */
+const checkZadig = async () => {
+  ({ newer: zadig.newer } = await api("zadig/check", "POST"));
+  if (!zadig.newer) await openZadig();
+};
+
+function zadigButtons() {
+  const { saved, newer, busy, error } = zadig;
+  const button = (textContent, label, action) =>
+    make("button", { textContent, onclick: () => runZadig(label, action) });
+  const update = async () => {
+    await downloadZadig();
+    await openZadig();
+  };
+  let buttons;
+  if (busy) buttons = [make("button", { textContent: busy, disabled: true })];
+  else if (!saved) buttons = [button("Download Zadig", "Downloading…", downloadZadig)];
+  else if (newer) {
+    buttons = [
+      button(`Update to ${newer} and open`, "Downloading…", update),
+      button(`Open ${saved}`, "Opening…", openZadig),
+    ];
+  } else buttons = [button("Open Zadig", "Opening…", checkZadig)];
+  if (error && saved && !busy) buttons.push(button("Download again", "Downloading…", downloadZadig));
+  return [make("span", { className: "choices" }, ...buttons), ...(error ? [problem(error)] : [])];
+}
+
 /** Shows which driver Windows has for the device, and how to get the chosen one. */
 function driverRows({ state, chosen, kind, interface: number, driver }) {
   if (state === "unknown") return [row("USB driver", "Connect a device to check")];
   if (state === "ready") return [row("USB driver", driverNames[kind], "good")];
   const winusb = [
-    "Close DJI Assistant 2 and start Zadig.",
-    "Choose Options > List All Devices.",
+    "Close DJI Assistant 2, then open Zadig and allow it to make changes.",
     `Pick BULK Interface (Interface ${number}) in the list. Leave the other interfaces alone.`,
+    "If it is not in the list, choose Options > List All Devices.",
     "Choose WinUSB on the right of the arrow, then Replace Driver or Install Driver.",
     "Reconnect the device.",
   ];
@@ -1431,10 +1481,8 @@ function driverRows({ state, chosen, kind, interface: number, driver }) {
     ...(kind ? [line(`The device already has a driver that works, ${driverNames[kind]}. `
       + "Choose Automatic below to use it, or replace it:")] : []),
     make("ol", {}, ...list),
+    ...(chosen === "dji" ? [] : zadigButtons()),
     ...(chosen === "auto" ? [line("Installing DJI Assistant 2 instead also brings a driver that works.")] : []));
-  if (chosen !== "dji") {
-    steps.append(make("button", { textContent: "Open Zadig website", onclick: () => api("driver/zadig", "POST") }));
-  }
   const show = make("button", { textContent: "Show steps" });
   show.onclick = () => {
     steps.hidden = !steps.hidden;
@@ -1473,6 +1521,9 @@ function driverOption({ chosen }) {
 
 async function statusRows() {
   const [files, account, access] = await Promise.all([api("assistant"), api("account"), api("device/access")]);
+  if (access?.system === "windows" && access.state === "missing") {
+    ({ saved: zadig.saved } = await api("zadig"));
+  }
   const add = make("button", { textContent: "Add", onclick: async () => showFiles(await api("assistant")) });
   const signIn = make("button", { textContent: "Sign in", onclick: () => openSignIn(showSettings) });
   const signedIn = account.names[account.source] ?? accountNames[account.source];
@@ -1514,7 +1565,7 @@ async function storageRows() {
 }
 
 function listStorage(storage) {
-  const { firmware, versions, assistant, cache, logs, free, folder, show } = storage;
+  const { firmware, versions, assistant, cache, logs, zadig, free, folder, show } = storage;
   const open = iconButton("folder", show, "show");
   open.onclick = () => fillRows("storage-rows", async () => {
     await api("storage/show", "POST");
@@ -1534,6 +1585,7 @@ function listStorage(storage) {
     row("Files from DJI", bytes(assistant)),
     row("Version lists", bytes(cache), "", ...(cache ? [clear("cache")] : [])),
     row("Logs", bytes(logs), "", ...(logs ? [clear("logs")] : [])),
+    ...(zadig ? [row("Zadig", bytes(zadig), "", clear("zadig"))] : []),
     row("Free space", bytes(free)),
   ];
   rows[0].title = folder;

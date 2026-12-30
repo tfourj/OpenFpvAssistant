@@ -79,12 +79,6 @@ def test_says_when_the_driver_is_missing(registry):
     assert log.entries(0)[-1]["text"] == "drivers of the interfaces: 0: usbrndis6, 4: none"
 
 
-def test_opens_the_page_of_zadig(client, monkeypatch):
-    opened = []
-    monkeypatch.setattr(server, "_open_outside", opened.append)
-    assert client("/api/driver/zadig", "POST")[0] == 200 and opened == ["https://zadig.akeo.ie/"]
-
-
 @pytest.mark.parametrize("driver, chosen, used", [
     ("libusb0", "auto", "dji"), ("WinUSB", "auto", "winusb"), (None, "auto", "winusb"),
     ("libusb0", "winusb", "winusb"), ("WinUSB", "dji", "dji"),
