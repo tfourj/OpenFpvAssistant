@@ -359,8 +359,8 @@ async function loadDevice() {
   $("refresh").disabled = true;
   connected = null;
   try {
-    const { device, demo, updates } = await during("Looking for goggles", api("device"));
-    connected = device && { ...device, updates };
+    const { device, demo, updates, tried } = await during("Looking for goggles", api("device"));
+    connected = device && { ...device, updates, tried };
     if (device) {
       const state = [demo && "Demo", device.activated === false && "Not activated"].filter(Boolean).join(" · ");
       $("devices").replaceChildren(card(device.product, state, () => openProduct(device.product, connected)));
@@ -591,6 +591,7 @@ function openUpdate(device, version) {
     catch (error) { showUpdate("The update did not start", false, problem(error)); }
   });
   showUpdate(`Update ${names[device.product] ?? device.product}`, false, list,
+    ...(device.tried ? [] : [line("Nobody has tried an update with this app on this device yet.")]),
     line("The files are downloaded if needed and sent first. You are asked again before anything is installed."),
     line("Use a full battery and keep the computer awake."), button);
 }

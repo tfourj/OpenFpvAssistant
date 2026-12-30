@@ -439,11 +439,18 @@ def n3(tmp_path):
     return goggles, update.load_package(tmp_path)
 
 
-def test_real_goggles_are_only_updated_if_supported(package):
+def test_real_goggles_are_only_updated_if_supported(package, monkeypatch):
+    monkeypatch.setattr(update, "REAL_PRODUCTS", ("zv300",))
     goggles = RealGoggles()
     with pytest.raises(UpdateError, match="not supported on zv902"):
         install(goggles, package, serial="DEMO0000000000", confirm=lambda warning: True)
     assert commands(goggles) == []
+
+
+def test_real_goggles_3_are_updated(package):
+    goggles = RealGoggles()
+    install(goggles, package, serial="DEMO0000000000", confirm=lambda warning: True)
+    assert goggles.updated
 
 
 @pytest.mark.parametrize("options", [{}, {"serial": "DEMO0000000000"}, {"confirm": lambda warning: True}])

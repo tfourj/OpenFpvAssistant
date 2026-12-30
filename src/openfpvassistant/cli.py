@@ -149,6 +149,8 @@ def run_real_update(folder):
         raise DeviceError("the goggles did not tell their serial number")
     print(f"Product: {info.product}\nFirmware: {info.firmware or 'unknown'}\nSerial number: ends in {info.serial[-4:]}")
     print(f"New version: {package.version} for {package.product}, {package.size / 1e6:.0f} MB\n")
+    if info.product not in update.TRIED_PRODUCTS:
+        print("Nobody has tried an update with this app on this device yet.")
     print("The files are sent first and nothing is installed yet. Use a full battery and keep the computer awake.")
     if input("Type send to go on: ").strip() != "send":
         print("Stopped, nothing was sent")
@@ -260,7 +262,7 @@ def main(argv=None):
     choice.add_argument("--demo", action="store_true", help="use pretend goggles and a pretend server")
     choice.add_argument("--check", action="store_true", help="only check that the key and user ID can be read")
     choice.add_argument("--blocks", action="store_true", help="send connected goggles your user ID, then stop")
-    install = add("update", run_update, "install a downloaded version on a connected Goggles N3 after you confirm")
+    install = add("update", run_update, "install a downloaded version on connected goggles after you confirm")
     source = install.add_mutually_exclusive_group(required=True)
     source.add_argument("version_folder", nargs="?", metavar="folder", help="folder of a downloaded version")
     source.add_argument("--demo", action="store_true", help="install made-up firmware on pretend goggles")

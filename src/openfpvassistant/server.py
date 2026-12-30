@@ -65,7 +65,9 @@ class App:
                 found = use_connected(Device, connected.read)
         info, release = found or (None, None)
         updates = bool(info and info.serial) and (self.demo or info.product in update.REAL_PRODUCTS)
-        return {"device": asdict(info) | {"release": release} if info else None, "demo": self.demo, "updates": updates}
+        tried = self.demo or bool(info and info.product in update.TRIED_PRODUCTS)
+        device = asdict(info) | {"release": release} if info else None
+        return {"device": device, "demo": self.demo, "updates": updates, "tried": tried}
 
     def account(self):
         """Say whether a user ID is available and where it came from, without the ID itself."""

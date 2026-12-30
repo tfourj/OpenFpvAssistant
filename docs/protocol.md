@@ -194,7 +194,7 @@ it outside update mode, which does not matter for updates, since the N3 does not
 
 Assistant uses the same update method for the Goggles 3 and N3. The device checks DJI's signatures itself.
 
-`update` accepts a Goggles N3 or pretend goggles. The pretend ones follow these notes and so cannot prove them right. The
+`update` accepts a Goggles 3, a Goggles N3 or pretend goggles. The pretend ones follow these notes and so cannot prove them right. The
 goggles' side was read from a Goggles 3. What an N3 did is in the text above. The layout of
 `0x0C` is not known, so it is not sent.
 

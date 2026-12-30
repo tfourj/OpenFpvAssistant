@@ -1,4 +1,4 @@
-"""Installs firmware on goggles. Among real ones, only those in REAL_PRODUCTS are accepted."""
+"""Installs firmware on goggles. Among real devices, only those in REAL_PRODUCTS are accepted."""
 
 import contextlib
 import os
@@ -22,8 +22,9 @@ START_FILE, END_FILE, BLOCK = 1, 3, 4
 # The action and the block number come before the data.
 MAX_BLOCK = MAX_LENGTH - OVERHEAD - 5
 READ_EVERY = 32
-# Real goggles that may be updated.
-REAL_PRODUCTS = ("zv300",)
+# Real devices that may be updated, and those an update was tried on.
+REAL_PRODUCTS = ("zv300", "zv902")
+TRIED_PRODUCTS = ("zv300",)
 SEND_TRIES = 3
 STOP_REPORTS = 4
 UPGRADING, FINISHED, REBOOTING = 3, 4, 6

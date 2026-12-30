@@ -444,7 +444,7 @@ def test_update_is_cancelled_while_downloading(client, real_update, monkeypatch)
 
 
 @pytest.mark.parametrize("values", [
-    {}, CHOSEN | {"serial": ""}, CHOSEN | {"version": "../x"}, CHOSEN | {"product": "zv902"}, CHOSEN | {"serial": 1},
+    {}, CHOSEN | {"serial": ""}, CHOSEN | {"version": "../x"}, CHOSEN | {"product": "wm169"}, CHOSEN | {"serial": 1},
 ])
 def test_bad_updates_are_refused(client, real_update, values):
     assert post(client, "start", **values)[0] == 502
