@@ -108,6 +108,7 @@ class Device:
 
     def _exchange(
         self, command_set, number, flags, payload, receiver, timeout=1.0, tries=3, trying=lambda number: None,
+        accepted=(0,),
     ):
         for current in range(1, tries + 1):
             trying(current)
@@ -120,7 +121,7 @@ class Device:
                 continue
             if not reply.payload:
                 raise DeviceError("the device sent an empty reply")
-            if reply.payload[0]:
+            if reply.payload[0] not in accepted:
                 raise DeviceError(f"the device refused the request, code {reply.payload[0]:#04x}")
             return reply.sender, reply.payload
         raise DeviceError("no reply from the device")

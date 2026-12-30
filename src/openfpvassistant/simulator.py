@@ -24,6 +24,7 @@ NONCE = b"\0" * 16
 BLOCK_MODULES = (4, 5)
 REFUSED = b"\xe0"
 BATTERY_LOW = b"\xcc"
+STARTED = b"\6"
 BLOCK_SIZE = 900
 WINDOW = 64
 
@@ -120,12 +121,12 @@ class SimulatedGoggles:
         return REFUSED
 
     def _answer_update(self, command, payload):
-        if command == 0x07 and len(payload) == 9 and self.update_state != "installing":
+        if command == 0x83 and payload == b"\4" and self.update_state != "installing":
             if self.battery_low:
                 return BATTERY_LOW
             self.update_state, self.update_files, self._file = "entered", {}, None
             return b"\0\2\0"
-        if command == 0x08 and len(payload) == 13 and self.update_state == "entered":
+        if command == 0x84 and len(payload) == 12 and self.update_state == "entered":
             self.update_size, chosen, package_type = struct.unpack_from("<QHB", payload, 1)
             if (chosen, package_type) != (2, 1):
                 return REFUSED
@@ -133,16 +134,16 @@ class SimulatedGoggles:
             return b"\0"
         if command == 0x2A and self.update_state == "waiting":
             return self._start_file(payload) if payload[0] == 1 else self._end_file(payload)
-        if command == 0x0A and self.update_state == "waiting":
+        if command == 0x85 and self.update_state == "waiting":
             # Real ones may not check the size. The first file has to be the config, which names the others.
             names = list(self.update_files)
-            if payload != bytes(17) or sum(map(len, self.update_files.values())) != self.update_size:
+            if payload != bytes(16) or sum(map(len, self.update_files.values())) != self.update_size:
                 return REFUSED
             if not names or not names[0].endswith(".cfg.sig"):
                 return REFUSED
             self.update_state = "installing"
             self.reporting = True
-            return b"\0"
+            return STARTED
         if command == 0x41 and payload == b"\4":
             self.reporting = False
             self.updated = self.update_plan == [(4, 1)]

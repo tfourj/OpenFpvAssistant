@@ -55,13 +55,13 @@ def install(goggles, package, stall=0.3, **options):
 
 
 def test_messages_have_the_traced_layout():
-    assert update.build_enter() == bytes.fromhex("000400000000000000")
-    assert update.build_prepare(0x01020304, 1) == bytes.fromhex("00" "0403020100000000" "0200" "01" "00")
+    assert update.build_enter() == b"\4"
+    assert update.build_prepare(0x01020304, 1) == bytes.fromhex("00" "0403020100000000" "0200" "01")
     start = bytes.fromhex("01" "04030201" "06") + b"a.sig" + bytes.fromhex("00" "000101")
     assert update.build_start(0x01020304, "a.sig") == start
     assert update.build_block(5, b"data") == bytes.fromhex("0405000000") + b"data"
     assert update.build_end(b"m" * 16) == b"\3" + b"m" * 16
-    assert update.build_verify() == b"\0" * 17
+    assert update.build_begin() == b"\0" * 16
 
 
 def test_replies_have_the_traced_layout():
@@ -122,7 +122,7 @@ def test_damaged_or_missing_module_is_not_sent(folder):
 
 def test_install(goggles, package, folder):
     steps = install(goggles, package, serial="DEMO0000000000")
-    assert commands(goggles) == [0x07, 0x08, *FILES, 0x0A, 0x41]
+    assert commands(goggles) == [0x83, 0x84, *FILES, 0x85, 0x41]
     assert goggles.update_files == {file.name: (folder / file.name).read_bytes() for file in package.files}
     assert goggles.updated
     assert Device(goggles).info().firmware == "10.00.69.07"
@@ -159,9 +159,10 @@ def test_blocks_that_never_arrive(goggles, package):
     goggles.lose = lambda number: number == 100
     with pytest.raises(UpdateError, match="stopped taking.*nothing was installed") as e:
         install(goggles, package)
-    assert not e.value.started and 0x0A not in commands(goggles)
+    assert not e.value.started and 0x85 not in commands(goggles)
     # Only one window after the missing block may be sent.
-    numbers = [struct.unpack_from("<I", p.payload, 1)[0] for p in goggles.received if p.payload[:1] == b"\4"]
+    blocks = [p.payload for p in goggles.received if p.command == 0x2A and p.payload[0] == 4]
+    numbers = [struct.unpack_from("<I", payload, 1)[0] for payload in blocks]
     assert max(numbers) == 100 + simulator.WINDOW - 1
 
 
@@ -184,7 +185,7 @@ def test_large_file_without_reports(goggles, package):
     goggles.can_report = False
     with pytest.raises(UpdateError, match="do not report about.*nothing was installed") as e:
         install(goggles, package)
-    assert not e.value.started and 0x0A not in commands(goggles)
+    assert not e.value.started and 0x85 not in commands(goggles)
 
 
 def test_stall_is_explained_in_the_log(goggles, package):
@@ -198,7 +199,7 @@ def test_small_files_without_reports(goggles, small, folder):
     package = small
     goggles.can_report = False
     install(goggles, package)
-    assert commands(goggles) == [0x07, 0x08, *FILES, 0x0A, 0x41]
+    assert commands(goggles) == [0x83, 0x84, *FILES, 0x85, 0x41]
     assert goggles.update_files == {file.name: (folder / file.name).read_bytes() for file in package.files}
 
 
@@ -224,7 +225,7 @@ def test_file_that_never_arrives_without_reports(goggles, small):
     with pytest.raises(UpdateError, match="did not arrive whole.*nothing was installed") as e:
         install(goggles, package)
     assert not e.value.started
-    assert commands(goggles) == [0x07, 0x08, *[(0x2A, 1), (0x2A, 3)] * update.SEND_TRIES]
+    assert commands(goggles) == [0x83, 0x84, *[(0x2A, 1), (0x2A, 3)] * update.SEND_TRIES]
 
 
 def test_late_report_about_another_file(goggles, package, monkeypatch):
@@ -261,14 +262,69 @@ def test_low_battery(goggles, package):
     goggles.battery_low = True
     with pytest.raises(UpdateError, match="battery") as e:
         install(goggles, package)
-    assert not e.value.started and commands(goggles) == [0x07]
+    assert not e.value.started and commands(goggles) == [0x83]
+
+
+def replace_replies(goggles, monkeypatch, **replies):
+    """Give these replies first, then the normal ones."""
+    answer = goggles._answer_update
+    left = {int(name[1:], 16): list(values) for name, values in replies.items()}
+
+    def replaced(command, payload):
+        reply = answer(command, payload)
+        return left[command].pop(0) if left.get(command) else reply
+
+    monkeypatch.setattr(goggles, "_answer_update", replaced)
+
+
+def test_old_commands_are_refused(goggles):
+    # They start another kind of update on real goggles, which looks for a package that was never sent.
+    for command, payload in ((0x07, b"\0\4" + bytes(7)), (0x08, bytes(13)), (0x0A, bytes(17))):
+        assert goggles._answer_update(command, payload) == simulator.REFUSED
+
+
+def test_low_battery_at_the_start(goggles, package, monkeypatch):
+    replace_replies(goggles, monkeypatch, x85=[b"\xcc\x0a\x14"])
+    with pytest.raises(UpdateError, match="battery is too low.*nothing was installed") as e:
+        install(goggles, package)
+    assert not e.value.started
+
+
+def test_start_can_answer_with_success(goggles, package, monkeypatch):
+    replace_replies(goggles, monkeypatch, x85=[b"\0"])
+    install(goggles, package)
+    assert goggles.updated
+
+
+def test_refused_start_shows_the_code(goggles, package, monkeypatch):
+    replace_replies(goggles, monkeypatch, x85=[b"\xf5"])
+    with pytest.raises(UpdateError, match="did not accept the package.*0xf5") as e:
+        install(goggles, package)
+    assert e.value.started
+
+
+def test_busy_goggles_are_asked_again(goggles, package, monkeypatch):
+    pauses = []
+    monkeypatch.setattr(Installer, "_pause", lambda self, seconds: pauses.append(seconds))
+    wait = struct.pack("<BHQ", 0xC7, 2, 5)
+    replace_replies(goggles, monkeypatch, x83=[b"\xc8", wait], x84=[struct.pack("<BQ", 0xC7, 7)])
+    install(goggles, package)
+    assert commands(goggles)[:4] == [0x83, 0x83, 0x84, FILES[0]]
+    assert pauses == [1.0, 5, 7] and goggles.updated
+
+
+def test_wait_must_be_complete():
+    assert update.parse_wait(struct.pack("<BQ", 0xC7, 0), 1) == 2
+    assert update.parse_wait(struct.pack("<BQ", 0xC7, 9999), 1) == update.MAX_WAIT
+    with pytest.raises(UpdateError, match="how long"):
+        update.parse_wait(b"\xc7\2\0", 3)
 
 
 def test_cable_pulled_while_sending(goggles, package):
     goggles.blocks_left = 70
     with pytest.raises(UpdateError, match="no such device, nothing was installed") as e:
         install(goggles, package)
-    assert not e.value.started and 0x0A not in commands(goggles)
+    assert not e.value.started and 0x85 not in commands(goggles)
     # Trying again after that works.
     goggles.blocks_left = None
     install(goggles, package)
@@ -283,7 +339,7 @@ def test_file_damaged_on_the_way(goggles, package, monkeypatch):
     )
     with pytest.raises(UpdateError, match=f"{NEW} did not arrive whole.*nothing was installed") as e:
         install(goggles, package)
-    assert not e.value.started and 0x0A not in commands(goggles)
+    assert not e.value.started and 0x85 not in commands(goggles)
 
 
 def test_file_changed_after_check(goggles, package, folder):
@@ -295,18 +351,18 @@ def test_file_changed_after_check(goggles, package, folder):
     (folder / NEW).write_bytes(data[:-2000])
     with pytest.raises(UpdateError, match="changed while it was sent"):
         install(goggles, package)
-    assert 0x0A not in commands(goggles)
+    assert 0x85 not in commands(goggles)
 
 
 def test_goggles_without_packets(goggles, package, monkeypatch):
     answer = goggles._answer_update
     monkeypatch.setattr(
         goggles, "_answer_update",
-        lambda command, payload: b"\0\1\0" if command == 0x07 else answer(command, payload),
+        lambda command, payload: b"\0\1\0" if command == 0x83 else answer(command, payload),
     )
     with pytest.raises(UpdateError, match="do not take updates as packets, restart them"):
         install(goggles, package)
-    assert commands(goggles) == [0x07]
+    assert commands(goggles) == [0x83]
 
 
 @pytest.mark.parametrize("reason, text", [(3, "wrong signature"), (9, "not allowed"), (77, "reason 77")])
@@ -375,7 +431,7 @@ def test_nothing_is_installed_without_confirmation(n3, answer):
     goggles, package = n3
     with pytest.raises(UpdateError, match="nothing was installed") as e:
         install(goggles, package, serial="DEMO0000000000", confirm=lambda: answer)
-    assert not e.value.started and 0x0A not in commands(goggles)
+    assert not e.value.started and 0x85 not in commands(goggles)
     assert len(goggles.update_files) == len(package.files)
 
 
@@ -414,7 +470,7 @@ def test_command_stops_before_sending(connected_n3, tmp_path, monkeypatch):
 def test_command_stops_before_installing(connected_n3, tmp_path, monkeypatch, capsys):
     assert run_with(monkeypatch, tmp_path, "send", "") == 1
     assert "nothing was installed" in capsys.readouterr().err
-    assert 0x0A not in commands(connected_n3[0])
+    assert 0x85 not in commands(connected_n3[0])
 
 
 def test_update_command_on_pretend_goggles(capsys):

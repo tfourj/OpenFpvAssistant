@@ -12,7 +12,7 @@ from .duml import MAX_LENGTH, NEEDS_REPLY, OVERHEAD, Decoder, Packet
 from .simulator import SimulatedGoggles
 from .transport import TransportError
 
-ENTER, PREPARE, VERIFY, TRANSFER, CONTROL, STATUS = 0x07, 0x08, 0x0A, 0x2A, 0x41, 0x42
+ENTER, PREPARE, START, TRANSFER, CONTROL, STATUS = 0x83, 0x84, 0x85, 0x2A, 0x41, 0x42
 # What Assistant sends for a normal update. It uses 5 to force one.
 MODE = 4
 USE_PACKETS = 2
@@ -29,6 +29,11 @@ STOP_REPORTS = 4
 UPGRADING, FINISHED, REBOOTING = 3, 4, 6
 SUCCESS = (1, 25)
 BATTERY_LOW = 0xCC
+# The goggles started and report on their own from here.
+STARTED = 6
+# Go on after a number of seconds, or ask again a second later.
+WAIT, AGAIN = 0xC7, 0xC8
+MAX_WAIT = 120.0
 # Module states Assistant treats as errors: 3, and everything from 0x33.
 MODULE_FAILED = 3
 MODULE_ERRORS = 0x33
@@ -123,11 +128,11 @@ def load_package(folder):
 
 
 def build_enter():
-    return bytes([0, MODE]) + b"\0" * 7
+    return bytes([MODE])
 
 
 def build_prepare(size, package_type):
-    return struct.pack("<BQHBx", 0, size, USE_PACKETS, package_type)
+    return struct.pack("<BQHB", 0, size, USE_PACKETS, package_type)
 
 
 def build_start(size, name):
@@ -144,9 +149,9 @@ def build_end(md5):
     return bytes([END_FILE]) + md5
 
 
-def build_verify():
+def build_begin():
     # Assistant leaves the MD5 empty when files are sent on their own, each was checked already.
-    return bytes(17)
+    return bytes(16)
 
 
 def parse_enter(payload):
@@ -157,6 +162,13 @@ def parse_enter(payload):
     if package_type == ONE_TAR:
         raise UpdateError("the goggles want the update as one file, which is not supported yet")
     return package_type
+
+
+def parse_wait(payload, at):
+    """Return how many seconds to wait. Assistant waits at least two."""
+    if len(payload) < at + 4:
+        raise UpdateError("the goggles did not say how long to wait")
+    return min(max(2, struct.unpack_from("<I", payload, at)[0]), MAX_WAIT)
 
 
 def parse_start(payload):
@@ -224,10 +236,10 @@ class Installer(Device):
     def _is_routine(self, packet):
         return is_transfer(packet)
 
-    def _ask(self, command, payload, timeout, what, started=False, tries=1):
+    def _ask(self, command, payload, timeout, what, started=False, tries=1, accepted=(0,)):
         # Mostly once, since a lost reply does not say whether the goggles went on.
         try:
-            return self._exchange(0, command, NEEDS_REPLY, payload, self._module, timeout, tries)[1]
+            return self._exchange(0, command, NEEDS_REPLY, payload, self._module, timeout, tries, accepted=accepted)[1]
         except (DeviceError, TransportError) as e:
             raise UpdateError(f"{what}: {e}", started)
 
@@ -260,18 +272,44 @@ class Installer(Device):
         progress("The goggles check the package", None)
         self._reports.clear()
         # From here a lost reply can mean that the goggles are already writing.
-        self._ask(VERIFY, build_verify(), 120.0, "the goggles did not accept the package", True)
+        what = "the goggles did not accept the package"
+        reply = self._ask(START, build_begin(), 120.0, what, True, accepted=(0, STARTED, BATTERY_LOW))
+        if reply[0] == BATTERY_LOW:
+            raise UpdateError("the battery is too low for an update, nothing was installed, restart the goggles")
         self._follow(progress)
 
+    def _ask_patiently(self, command, payload, what, wait_at, accepted=(0,)):
+        """Ask until the goggles are ready. wait_at is where the reply holds the seconds to wait."""
+        end = time.monotonic() + MAX_WAIT
+        while True:
+            reply = self._ask(command, payload, 10.0, what, accepted=(*accepted, WAIT, AGAIN))
+            if reply[0] == WAIT:
+                self._pause(parse_wait(reply, wait_at))
+            if reply[0] != AGAIN:
+                return reply
+            if time.monotonic() > end:
+                raise UpdateError(f"{what}: the goggles stay busy")
+            self._pause(1.0)
+
+    def _pause(self, seconds):
+        """Wait, but keep reading what the goggles send."""
+        end = time.monotonic() + seconds
+        while (left := end - time.monotonic()) > 0:
+            try:
+                packets = self._receive(left)
+            except TransportError as e:
+                raise UpdateError(f"lost the goggles: {e}")
+            for packet in packets:
+                if not packet.is_reply:
+                    self._pushed(packet)
+
     def _enter(self):
-        try:
-            reply = self._exchange(0, ENTER, NEEDS_REPLY, build_enter(), self._module, 10.0, tries=1)[1]
-        except DeviceError as e:
-            if f"code {BATTERY_LOW:#04x}" in str(e):
-                raise UpdateError("the battery is too low for an update")
-            raise UpdateError(f"cannot enter update mode: {e}")
-        except TransportError as e:
-            raise UpdateError(f"cannot enter update mode: {e}")
+        reply = self._ask_patiently(ENTER, build_enter(), "cannot enter update mode", 3, (0, BATTERY_LOW))
+        if reply[0] == BATTERY_LOW:
+            raise UpdateError("the battery is too low for an update")
+        if reply[0] == WAIT:
+            # The seconds are in between here.
+            reply = reply[:3] + reply[11:]
         try:
             return parse_enter(reply)
         except UpdateError as e:
@@ -280,7 +318,7 @@ class Installer(Device):
     def _send_files(self, package, package_type, progress):
         done = 0
         try:
-            self._ask(PREPARE, build_prepare(package.size, package_type), 10.0, "cannot prepare the transfer")
+            self._ask_patiently(PREPARE, build_prepare(package.size, package_type), "cannot prepare the transfer", 1)
             for file in package.files:
                 self._send_file(file, lambda sent: progress("Sending", (done + sent) * 100 // package.size))
                 done += file.size
