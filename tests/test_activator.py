@@ -246,7 +246,7 @@ def test_block_reader_never_repeats_the_answer(answer, monkeypatch):
 def test_blocks_command_hides_values(monkeypatch, capsys):
     pretend = goggles()
     monkeypatch.setattr(account, "read_user_id", lambda path: "1234567890")
-    monkeypatch.setattr(cli, "use_connected", lambda kind, action: action(kind(pretend, wait=0.05, quiet=0.05)))
+    monkeypatch.setattr(cli, "use_connected", lambda kind, action, *port: action(kind(pretend, wait=0.05, quiet=0.05)))
     assert cli.main(["activate", "--blocks"]) == 0
     out = capsys.readouterr().out
     assert "Blocks: 2" in out and "serial number at 6" in out and "Activated: no" in out
@@ -260,7 +260,11 @@ def real(monkeypatch):
     pretend, server = goggles(), SimulatedServer()
     monkeypatch.setattr(signing, "read_activation_key", lambda path: server.key)
     monkeypatch.setattr(account, "read_user_id", lambda path: "1234567890")
-    monkeypatch.setattr(connected, "use_connected", lambda kind, action: (pretend.ask(), action(kind(pretend)))[1])
+    def use(kind, action, *port):
+        pretend.ask()
+        return action(kind(pretend))
+
+    monkeypatch.setattr(connected, "use_connected", use)
     monkeypatch.setattr(connected, "ActivationServer", lambda address, key: server if address == DJI else None)
     monkeypatch.setattr(connected, "BlockReader", lambda device: BlockReader(device, 0.05, 0.05))
     monkeypatch.setattr(connected, "Activator", lambda device, server: Activator(device, server, 0.05, 0.05))
@@ -308,7 +312,7 @@ def test_real_command_keeps_the_reply_when_a_write_fails(real, monkeypatch, caps
 
 
 def test_real_command_without_goggles(real, monkeypatch, capsys):
-    monkeypatch.setattr(connected, "use_connected", lambda kind, action: None)
+    monkeypatch.setattr(connected, "use_connected", lambda kind, action, *port: None)
     assert cli.main(["activate"]) == 1
     assert "no DJI device is connected" in capsys.readouterr().err
 

@@ -269,17 +269,20 @@ def reopen_connected():
             yield port.open()
 
 
-def use_connected(kind, action):
-    ports = find_ports()
+def use_connected(kind, action, name=None):
+    """Run action with the first device it works for, or only with the port of that name."""
+    ports = [port for port in find_ports() if name in (None, port.name)]
     if not ports:
         log.add("usb", "no DJI device found")
     errors = []
     for port in ports:
         try:
-            device = kind(_open(port))
+            transport = _open(port)
+            device = kind(transport)
         except TransportError as e:
             errors.append(f"{port.name}: {e}")
             continue
+        device.port = getattr(transport, "name", port.name)
         try:
             return action(device)
         except (DeviceError, TransportError) as e:

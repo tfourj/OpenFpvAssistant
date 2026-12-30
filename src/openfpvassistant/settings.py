@@ -13,9 +13,9 @@ class Settings:
     def __init__(self, path=None, beta=False):
         self._path = path
         self._lock = threading.Lock()
-        self._values = {"updates": True, "beta": beta, "skipped": None}
+        self._values = {"find": True, "choose": False, "updates": True, "beta": beta, "skipped": None}
         for name, value in self._load().items():
-            if name in ("updates", "beta") and isinstance(value, bool) or name == "skipped" and isinstance(value, str):
+            if type(value) is (str if name == "skipped" else bool) and name in self._values:
                 self._values[name] = value
 
     def get(self):

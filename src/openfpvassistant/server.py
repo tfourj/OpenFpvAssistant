@@ -25,13 +25,14 @@ from .cache import Cache, files_size
 from .device import MODULES, NO_PACKAGE, Device, DeviceError, use_connected
 from .settings import Settings
 from .simulator import SimulatedServer
-from .transport import TransportError
+from .transport import TransportError, list_connected
 
 EXPECTED = (
     firmware.FirmwareError, signing.SigningError, account.AccountError, login.LoginError,
     DeviceError, TransportError, update.UpdateError, assistant.AssistantError,
     app_releases.ReleaseError, OSError,
 )
+DEMO_PORTS = [{"name": "demo", "kind": "usb", "product": 0x1020}]
 MAX_BODY = 16 * 1024
 # DJI's installer has 567 MB.
 MAX_INSTALLER = 2 * 1024 ** 3
@@ -41,7 +42,10 @@ ACTIVE = ("waiting", "running", "stopping")
 FILE_MANAGERS = {"darwin": ("open", "Show in Finder"), "win32": ("explorer", "Show in Explorer")}
 OTHER_FILE_MANAGER = ("xdg-open", "Show in folder")
 # The page asks for these again and again while something runs.
-POLLED = ("/api/assistant", "/api/downloads", "/api/activation", "/api/activation/reading", "/api/update")
+POLLED = (
+    "/api/device/ports", "/api/assistant", "/api/downloads", "/api/activation", "/api/activation/reading",
+    "/api/update",
+)
 
 
 class Stopped(Exception):
@@ -59,6 +63,8 @@ class App:
         self._lock = threading.Lock()
         self._queue = []
         self._working = False
+        # The port the user chose, until it is gone.
+        self._port = None
         self._found = None
         self._activation = {"state": "idle"}
         self._reading = None
@@ -74,15 +80,47 @@ class App:
     def device(self):
         with self._usb:
             if self.demo:
-                found = connected.read(Device(self._demo_device))
+                found = "demo", connected.read(Device(self._demo_device))
             else:
-                found = use_connected(Device, connected.read)
-        info, release = found or (None, None)
+                if self._port and self._port not in [port["name"] for port in list_connected()]:
+                    self._port = None
+                found = use_connected(Device, lambda device: (device.port, connected.read(device)), self._port)
+        port, (info, release) = found or (None, (None, None))
         updates = bool(info and info.serial) and (self.demo or info.product in update.REAL_PRODUCTS)
         tried = self.demo or bool(info and info.product in update.TRIED_PRODUCTS)
         device = asdict(info) | {"release": release} if info else None
         activates = bool(info and info.product in activation.PRODUCT_TYPES)
-        return {"device": device, "demo": self.demo, "updates": updates, "tried": tried, "activates": activates}
+        return {
+            "device": device, "port": port, "demo": self.demo, "updates": updates, "tried": tried,
+            "activates": activates,
+        }
+
+    def choose_device(self, values):
+        """Read only the device on this port from now on, or any without one."""
+        port = values.get("port")
+        if port is not None and port not in [found["name"] for found in self.ports()["ports"]]:
+            raise DeviceError("this device is not connected anymore, or it is in use")
+        self._port = port
+        result = None
+        try:
+            result = self.device()
+            return result
+        finally:
+            # One that does not answer must not keep others from being found.
+            if not result or not result["device"]:
+                self._port = None
+
+    def ports(self):
+        """Return what is plugged in, or that the USB connection is in use."""
+        if not self._usb.acquire(blocking=False):
+            return {"busy": True, "ports": []}
+        try:
+            return {"busy": False, "ports": DEMO_PORTS if self.demo else list_connected()}
+        except TransportError:
+            # Reading the device tells what is wrong.
+            return {"busy": False, "ports": []}
+        finally:
+            self._usb.release()
 
     def files(self):
         """Say whether the files from DJI Assistant 2 are there, and how getting them goes."""
@@ -268,6 +306,8 @@ class App:
 
     def set_option(self, name, value):
         self._settings.set(name, value == "on")
+        if name == "choose" and value == "off":
+            self._port = None
         return self.settings()
 
     def skip_release(self, tag):
@@ -496,7 +536,7 @@ class App:
         progress("Waiting for the USB connection")
         with self._usb:
             if not self.demo:
-                found = connected.find(self.service, progress)
+                found = connected.find(self.service, progress, self._port)
             elif self._demo_signed_in:
                 info, package = connected.check(BlockReader(self._demo_device), progress)
                 found = connected.Found(info, package, "app", "demo-user", b"")
@@ -603,6 +643,7 @@ def make_server(app, port=0):
                 return
             self._answer({
                 r"/api/device": app.device,
+                r"/api/device/ports": app.ports,
                 r"/api/downloads": app.queue,
                 r"/api/logs/([0-9]{1,15})": lambda after: {"entries": log.entries(int(after)), "file": log.saved_to()},
                 r"/api/settings": app.settings,
@@ -630,7 +671,8 @@ def make_server(app, port=0):
                     lambda product, version: app.start_download(product, version, again=True),
                 r"/api/firmware/([a-z0-9_-]+)/show/([0-9.]+)": app.show_download,
                 r"/api/firmware/([a-z0-9_-]+)/remove/([0-9.]+)": app.remove_download,
-                r"/api/settings/(updates|beta)/(on|off)": app.set_option,
+                r"/api/device/choose": lambda: app.choose_device(self._body()),
+                r"/api/settings/(find|choose|updates|beta)/(on|off)": app.set_option,
                 r"/api/storage/clear/(cache|logs)": app.clear_storage,
                 r"/api/storage/show": app.show_firmware_folder,
                 r"/api/release/skip/(v[0-9a-z.-]+)": app.skip_release,

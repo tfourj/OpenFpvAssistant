@@ -39,12 +39,12 @@ def check(device, progress=lambda text: None):
     return info, device.package(info.product, progress)
 
 
-def find(service=None, progress=lambda text: None):
+def find(service=None, progress=lambda text: None, port=None):
     """Collect everything an activation needs. This sends nothing to DJI and changes nothing."""
     progress("Reading your account")
     key = signing.read_activation_key(service)
     user_id, source = account.current_user_id(service)
-    result = use_connected(BlockReader, lambda device: check(device, progress))
+    result = use_connected(BlockReader, lambda device: check(device, progress), port)
     if result is None:
         raise DeviceError("no DJI device is connected")
     return Found(*result, source, user_id, key)

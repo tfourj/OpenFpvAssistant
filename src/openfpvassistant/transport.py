@@ -41,7 +41,10 @@ class Port:
     handle: object
 
     def open(self):
-        return BulkTransport(self.handle) if self.kind == "usb" else SerialTransport(self.name)
+        transport = BulkTransport(self.handle) if self.kind == "usb" else SerialTransport(self.name)
+        # A reset can change the name, so the open connection tells the current one.
+        transport.name = self.name
+        return transport
 
 
 class StuckError(TransportError):
@@ -50,6 +53,12 @@ class StuckError(TransportError):
 
 def find_ports():
     return _find_bulk() + _find_serial()
+
+
+def list_connected():
+    """Name what is plugged in, without opening it or sending it anything. A replugged device gets another name."""
+    ports = sorted(find_ports(), key=lambda port: port.name)
+    return [{"name": port.name, "kind": port.kind, "product": port.product} for port in ports]
 
 
 def _find_bulk():

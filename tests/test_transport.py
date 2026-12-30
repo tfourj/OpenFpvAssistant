@@ -75,3 +75,35 @@ def test_says_when_a_device_stays_stuck(monkeypatch):
     with pytest.raises(TransportError, match="turn it on and reconnect"):
         open_port()
     assert stuck.resets == 1
+
+
+def test_connected_devices_are_listed_without_opening_them(monkeypatch):
+    ports = [Port("usb", "usb:1:7", 0x1020, None), Port("serial", "/dev/cu.usb", 0x0021, None)]
+    monkeypatch.setattr(transport, "find_ports", lambda: ports)
+    assert transport.list_connected() == [
+        {"name": "/dev/cu.usb", "kind": "serial", "product": 0x0021},
+        {"name": "usb:1:7", "kind": "usb", "product": 0x1020},
+    ]
+
+
+def test_only_the_chosen_port_is_opened(monkeypatch):
+    opened = []
+
+    class Pretend:
+        def __init__(self, name):
+            self.name = name
+
+        def close(self):
+            pass
+
+    def start(port):
+        opened.append(port.name)
+        return Pretend(port.name)
+
+    ports = [Port("usb", "usb:1:7", 0x1020, None), Port("usb", "usb:1:8", 0x1020, None)]
+    monkeypatch.setattr(device_module, "find_ports", lambda: ports)
+    monkeypatch.setattr(device_module, "_open", start)
+    use = device_module.use_connected
+    assert use(lambda t: t, lambda d: d.port, "usb:1:8") == "usb:1:8" and opened == ["usb:1:8"]
+    assert use(lambda t: t, lambda d: d.port, "usb:1:9") is None and len(opened) == 1
+    assert use(lambda t: t, lambda d: d.port) == "usb:1:7"

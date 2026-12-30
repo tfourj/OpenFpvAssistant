@@ -281,7 +281,7 @@ def real(client, monkeypatch):
     started = []
     info = DeviceInfo("zv300 gl Ver.A", "zv300", None, "10.00.34.34", False, "SERIAL1234")
     found = connected.Found(info, "00.00.0000", "assistant", "private-id", b"private-key")
-    monkeypatch.setattr(connected, "find", lambda service, progress: progress("Reading") or found)
+    monkeypatch.setattr(connected, "find", lambda service, progress, *port: progress("Reading") or found)
     monkeypatch.setattr(connected, "activate", lambda found, progress: started.append(found))
     return started
 
@@ -510,3 +510,70 @@ def test_updates_need_the_token_and_post(client, real_update):
         assert client(f"/api/update/{path}", "POST", json.dumps(CHOSEN), **{"X-Token": "wrong"})[0] == 403
         assert client(f"/api/update/{path}")[0] == 404
     assert real_update == []
+
+
+PORT = {"name": "usb:1:7", "kind": "usb", "product": 0x1020}
+
+
+def test_connected_ports(client, monkeypatch):
+    def ports():
+        return json.loads(client("/api/device/ports")[1])
+
+    assert ports() == {"busy": False, "ports": server.DEMO_PORTS}
+    client.app.demo = False
+    monkeypatch.setattr(server, "list_connected", lambda: [PORT])
+    assert ports() == {"busy": False, "ports": [PORT]}
+    with client.app._usb:
+        assert ports() == {"busy": True, "ports": []}
+
+    def fail():
+        raise server.TransportError("libusb is not available")
+
+    monkeypatch.setattr(server, "list_connected", fail)
+    assert ports() == {"busy": False, "ports": []}
+    assert not client.app._usb.locked()
+
+
+def test_chosen_device_is_used_until_it_is_gone(client, monkeypatch):
+    other = PORT | {"name": "usb:1:8"}
+    plugged, asked = [PORT, other], []
+
+    def use(kind, action, name=None):
+        asked.append(name)
+        if name == "broken":
+            raise DeviceError("no answer")
+        return name or "usb:1:7", (DeviceInfo("Board", "zv300", None, None, "SERIAL", True), None)
+
+    def find(service, progress, port):
+        asked.append(port)
+        raise DeviceError("stopped here")
+
+    monkeypatch.setattr(server, "use_connected", use)
+    monkeypatch.setattr(server, "list_connected", lambda: plugged)
+    monkeypatch.setattr(connected, "find", find)
+    client.app.demo = False
+
+    def choose(port):
+        status, body = client("/api/device/choose", "POST", json.dumps({"port": port}).encode())
+        return json.loads(body)["port"] if status == 200 else status
+
+    assert choose("usb:9:9") == 502 and choose(5) == 502 and asked == []
+    assert choose("usb:1:8") == "usb:1:8"
+    # An activation has to check the same device.
+    assert client("/api/activation/check", "POST")[0] == 502
+    client("/api/device")
+    assert asked == ["usb:1:8"] * 3
+    plugged.remove(other)
+    assert client("/api/activation/check", "POST")[0] == 502 and asked[-1] == "usb:1:8"
+    client("/api/device")
+    assert asked[-1] is None
+
+    plugged.append(PORT | {"name": "broken"})
+    assert choose("broken") == 502
+    client("/api/device")
+    assert asked[-2:] == ["broken", None]
+
+    assert choose("usb:1:7") == "usb:1:7"
+    client("/api/settings/choose/off", "POST")
+    client("/api/device")
+    assert asked[-1] is None
