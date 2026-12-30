@@ -35,4 +35,5 @@
 | `packaging/` | Builds and checks the app for macOS, Windows and Linux |
 | `.github/workflows/build.yml` | Builds all three on GitHub |
 | `docs/protocol.md` | What was traced in DJI Assistant 2 |
+| `docs/images/` | Screenshots in the README, taken with `--demo` |
 | `tests/` | Tests, run without a device or network |

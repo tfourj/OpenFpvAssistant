@@ -6,20 +6,25 @@
 
 An open source alternative to DJI's Assistant app, DJI Assistant 2, for FPV goggles.
 
+| Start page | Device and firmware | Activation |
+|:---:|:---:|:---:|
+| <img src="docs/images/home.png" alt="Start page with a connected device and the firmware browser"> | <img src="docs/images/device.png" alt="Device details and firmware versions"> | <img src="docs/images/activation.png" alt="Activation dialog"> |
+
 </div>
 
-**Not affiliated with DJI.** This project is not made, endorsed or supported by DJI. DJI and its product names are
-trademarks of their owner and are used here only to say what the app works with.
+> [!NOTE]
+> **Not affiliated with DJI.** This project is not made, endorsed or supported by DJI. DJI and its product names are
+> trademarks of their owner and are used here only to say what the app works with.
 
 ## Features
 
 | Feature | State |
 |---|---|
-| List, compare and download firmware | Works |
-| Show product, firmware, serial number and activation status | Works |
-| Sign in to a DJI account | Works, with Google's captcha when DJI asks for it |
-| Activate a device | Works on a Goggles N3. Not tried on a Goggles 3, O4 Air Unit or O4 Air Unit Pro, see [how it works](docs/protocol.md#activation) |
-| Install an update | Works on a Goggles N3, tried once from 01.00.0100 to 01.00.0900. Not tried on a Goggles 3, O4 Air Unit or O4 Air Unit Pro, see [how it works](docs/protocol.md#update) |
+| List, compare and download firmware | ✅ Works |
+| Show product, firmware, serial number and activation status | ✅ Works |
+| Sign in to a DJI account | ✅ Works, with Google's captcha when DJI asks for it |
+| Activate a device | ✅ Works on a Goggles N3<br>❓ Not tried on a Goggles 3, O4 Air Unit or O4 Air Unit Pro<br>See [how it works](docs/protocol.md#activation) |
+| Install an update | ✅ Works on a Goggles N3, tried once from 01.00.0100 to 01.00.0900<br>❓ Not tried on a Goggles 3, O4 Air Unit or O4 Air Unit Pro<br>See [how it works](docs/protocol.md#update) |
 
 ## Compatibility
 
@@ -150,3 +155,7 @@ This is not legal advice, and laws differ between countries.
 ```
 
 See [docs/STRUCTURE.md](docs/STRUCTURE.md) for the files and [docs/protocol.md](docs/protocol.md) for the protocol.
+
+## License
+
+[MIT](LICENSE)
