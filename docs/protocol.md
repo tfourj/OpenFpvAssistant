@@ -211,7 +211,8 @@ layout of `0x0C` is not known, so it is not sent.
 
 ### O4 Air Unit
 
-Not tried yet. The O4 Air Unit is `za530` and the O4 Air Unit Pro is `za5305`. DJI names the Pro nowhere next to its
+Reading and updating worked on a Pro. Which of the ways below it used was not noted. The other Air Unit was not tried.
+The O4 Air Unit is `za530` and the O4 Air Unit Pro is `za5305`. DJI names the Pro nowhere next to its
 ID, but the versions and dates in its list are those of the Pro in DJI's release notes. Each has its own firmware, and
 Assistant treats both the same, so all of this is meant for both.
 
@@ -478,8 +479,8 @@ name.
 
 ## Compared with Assistant
 
-Assistant's side is from its code. No step was tried on an O4 Air Unit, and on a Goggles 3 only the reading was.
-The O4 column also counts for the Pro.
+Assistant's side is from its code. On a Goggles 3 only the reading was tried, on an O4 Air Unit Pro the reading
+and an update, and on an O4 Air Unit nothing. The O4 column also counts for the Pro.
 
 | Step | Goggles 3 | O4 Air Unit |
 |---|---|---|
