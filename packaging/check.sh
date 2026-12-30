@@ -14,6 +14,8 @@ case "$(uname -s)" in
     log="$(cygpath "$APPDATA")/OpenFpvAssistant/log.txt" ;;
 esac
 
+test -s "$1/OpenFpvAssistant/THIRD-PARTY-LICENSES.txt"
+
 # This fails without a device, but only gets that far if libusb was packed. The app for Windows prints nothing.
 "$app" info || true
 grep "no DJI device is connected" "$log"

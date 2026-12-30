@@ -1,10 +1,14 @@
 # Run from the main folder: pyinstaller packaging/app.spec
 import os
 import re
+import shutil
 import subprocess
 import sys
 
 from PyInstaller.utils.hooks import collect_all
+
+sys.path.insert(0, SPECPATH)
+import notices  # noqa: E402
 
 NAME = "OpenFpvAssistant"
 root = os.path.dirname(SPECPATH)
@@ -25,12 +29,18 @@ analysis = Analysis(
     [os.path.join(SPECPATH, "app.py")], pathex=[os.path.join(root, "src")],
     datas=datas, binaries=binaries, hiddenimports=[*hidden, "usb.backend.libusb1"], excludes=["pytest", "tkinter"],
 )
+licenses = os.path.join(workpath, "THIRD-PARTY-LICENSES.txt")
+with open(licenses, "w", encoding="utf-8") as f:
+    f.write(notices.collect(root, [source for _, source, _ in analysis.binaries]))
+analysis.datas.append((os.path.basename(licenses), licenses, "DATA"))
 exe = EXE(
     PYZ(analysis.pure), analysis.scripts, exclude_binaries=True, name=NAME, console=False,
     icon=None if sys.platform.startswith("linux") else icon,
     target_arch="arm64" if sys.platform == "darwin" else None,
 )
 folder = COLLECT(exe, analysis.binaries, analysis.datas, name=NAME)
+# Also beside the app, where people find it.
+shutil.copy(licenses, os.path.join(DISTPATH, NAME))
 if sys.platform == "darwin":
     BUNDLE(
         folder, name=f"{NAME}.app", icon=icon, bundle_identifier="com.tfourj.openfpvassistant", version=VERSION,
