@@ -42,6 +42,10 @@ def firmware_folder():
     return os.path.join(os.path.dirname(account_file()), "firmware")
 
 
+def cache_folder():
+    return os.path.join(os.path.dirname(account_file()), "cache")
+
+
 def _load():
     try:
         with open(account_file(), encoding="utf-8") as f:

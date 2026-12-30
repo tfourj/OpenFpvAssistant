@@ -336,6 +336,15 @@ def test_installed_release(client, monkeypatch, version, expected):
     assert client("/api/firmware/other/installed/1.0")[0] == 502
 
 
+def test_check_again_asks_for_the_list(client, monkeypatch):
+    asked = []
+    monkeypatch.setattr(client.app._cache, "releases", lambda product, value, again: asked.append(again) or ([], 5))
+    assert json.loads(client("/api/firmware/zv300")[1]) == {"releases": [], "checked": 5}
+    assert client("/api/firmware/zv300/check")[0] == 404
+    assert client("/api/firmware/zv300/check", "POST", **{"X-Token": "wrong"})[0] == 403
+    assert client("/api/firmware/zv300/check", "POST")[0] == 200 and asked == [False, True]
+
+
 def test_choosing_an_account_needs_a_new_check(client, real, monkeypatch):
     chosen = []
     monkeypatch.setattr(account, "use", lambda source, service: chosen.append(source))

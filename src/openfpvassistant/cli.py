@@ -16,7 +16,7 @@ from .simulator import SimulatedGoggles, SimulatedServer
 
 
 def run_app(args):
-    app = App(args.folder, args.service, args.demo)
+    app = App(args.folder, args.service, args.demo, account.cache_folder())
     server, url = make_server(app, args.port)
     try:
         if not args.browser and not args.no_browser:

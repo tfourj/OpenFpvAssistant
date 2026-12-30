@@ -16,6 +16,7 @@ from importlib import resources
 
 from . import account, activation, connected, firmware, log, login, signing, simulator, update
 from .activator import Activator, BlockReader
+from .cache import Cache
 from .device import MODULES, NO_PACKAGE, Device, DeviceError, use_connected
 from .simulator import SimulatedGoggles, SimulatedServer
 from .transport import TransportError
@@ -39,10 +40,11 @@ class Stopped(Exception):
 
 
 class App:
-    def __init__(self, folder, service=None, demo=False):
+    def __init__(self, folder, service=None, demo=False, cache_folder=None):
         self.folder = os.path.abspath(os.path.expanduser(folder))
         self.service = service
         self.demo = demo
+        self._cache = Cache(cache_folder)
         self._usb = threading.Lock()
         self._lock = threading.Lock()
         self._queue = []
@@ -115,14 +117,14 @@ class App:
             account.sign_out()
         return self.account()
 
-    def releases(self, product):
-        value = signing.read_signing_value(self.service)
-        return {"releases": [asdict(r) for r in firmware.fetch_releases(product, value)]}
+    def releases(self, product, again=False):
+        releases, checked = self._cache.releases(product, signing.read_signing_value(self.service), again)
+        return {"releases": [asdict(r) for r in releases], "checked": checked}
 
     def changes(self, product, old, new):
         value = signing.read_signing_value(self.service)
-        before = firmware.fetch_config(product, old, value)[1]
-        after = firmware.fetch_config(product, new, value)[1]
+        before = self._cache.config(product, old, value)
+        after = self._cache.config(product, new, value)
         modules = []
         for name, state in firmware.compare(before, after):
             module = after.modules.get(name) or before.modules[name]
@@ -139,12 +141,12 @@ class App:
         value = signing.read_signing_value(self.service)
 
         def part_version(release):
-            module = firmware.fetch_config(product, release, value)[1].modules.get(name)
+            module = self._cache.config(product, release, value).modules.get(name)
             if module is None:
                 raise firmware.FirmwareError(f"{release} does not list module {name}")
             return module.version
 
-        releases = firmware.fetch_releases(product, value)
+        releases = self._cache.releases(product, value)[0]
         before, after, exact = firmware.find_release(releases, version, part_version)
         return {"before": before, "after": after, "exact": exact}
 
@@ -481,6 +483,7 @@ def make_server(app, port=0):
                 r"/api/logs/clear": lambda: log.clear() or {},
                 r"/api/downloads/clear": app.clear_downloads,
                 r"/api/downloads/cancel/([A-Za-z0-9_-]+)": app.cancel_download,
+                r"/api/firmware/([a-z0-9_-]+)/check": lambda product: app.releases(product, again=True),
                 r"/api/firmware/([a-z0-9_-]+)/download/([0-9.]+)": app.start_download,
                 r"/api/firmware/([a-z0-9_-]+)/download-again/([0-9.]+)":
                     lambda product, version: app.start_download(product, version, again=True),

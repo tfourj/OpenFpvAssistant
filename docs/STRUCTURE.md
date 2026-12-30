@@ -19,6 +19,7 @@
 | `src/openfpvassistant/signing.py` | Reads the signing values from an installed DJI Assistant 2 |
 | `src/openfpvassistant/firmware.py` | Version list, signed config and checked downloads |
 | `src/openfpvassistant/log.py` | Recent messages, requests and errors for the Logs view and the saved log file |
+| `src/openfpvassistant/cache.py` | Keeps DJI's version lists and configs for the app window |
 | `src/openfpvassistant/server.py` | Local server behind the app window |
 | `src/openfpvassistant/window.py` | Opens the app window |
 | `src/openfpvassistant/web/index.html` | Page shown in the app window |
