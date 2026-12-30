@@ -131,8 +131,9 @@ def build_prepare(size, package_type):
 
 
 def build_start(size, name):
+    """The option at the end turns on the reports about arriving blocks. Without it, the goggles send none."""
     name = name.encode("ascii")
-    return struct.pack("<BIB", START_FILE, size, len(name) + 1) + name + b"\0" * 3
+    return struct.pack("<BIB", START_FILE, size, len(name) + 1) + name + b"\0" + bytes([0, 1, 1])
 
 
 def build_block(number, data):
@@ -159,13 +160,13 @@ def parse_enter(payload):
 
 
 def parse_start(payload):
-    """Return the block size and how many blocks may be on their way at once."""
+    """Return the block size, how many blocks may be on their way at once and if the goggles report about them."""
     if len(payload) < 5:
         raise UpdateError("the goggles gave no block size")
     block, window = struct.unpack_from("<HH", payload, 1)
     if not 0 < block <= MAX_BLOCK or not window:
         raise UpdateError(f"the goggles want blocks of {block} bytes and {window} at once, which cannot work")
-    return block, window
+    return block, window, len(payload) > 6 and payload[6] == 1
 
 
 def is_transfer(packet):
@@ -290,10 +291,13 @@ class Installer(Device):
         what = f"the goggles did not take {file.name}"
         for attempt in range(1, SEND_TRIES + 1):
             reply = self._ask(TRANSFER, build_start(file.size, file.name), 5.0, what, tries=3)
-            block, window = parse_start(reply)
-            log.add("usb", f"sending {file.name}, {file.size} bytes in blocks of {block}, {window} at once")
+            block, window, reports = parse_start(reply)
+            text = f"sending {file.name}, {file.size} bytes in blocks of {block}, {window} at once"
+            log.add("usb", f"{text}, {'with' if reports else 'without'} reports")
+            if not reports and file.size > block * window:
+                raise UpdateError(f"the goggles do not report about {file.name}, which is too large without that")
             with open(file.path, "rb") as f:
-                reported = self._send_blocks(f, file, block, window, progress)
+                reported = self._send_blocks(f, file, block, window, reports, progress)
             try:
                 self._ask(TRANSFER, build_end(file.md5), 30.0, f"{file.name} did not arrive whole", tries=3)
                 break
@@ -304,8 +308,10 @@ class Installer(Device):
         progress(file.size)
         log.add("usb", f"sent {file.name}")
 
-    def _send_blocks(self, f, file, block, window, progress):
-        """Send all blocks. Return if the goggles reported that they arrived, which an N3 doesn't do for small files."""
+    def _send_blocks(self, f, file, block, window, reports, progress):
+        """Send all blocks. Return if the goggles reported that they arrived."""
+        # Assistant also starts with a quarter of the window, then goes faster or slower depending on lost blocks.
+        limit = max(1, window // 4) if reports else window
         total = -(-file.size // block)
 
         def send(number):
@@ -322,7 +328,7 @@ class Installer(Device):
         changed = tried = time.monotonic()
         while arrived < total or gaps:
             # The goggles only have room for one window after the first missing block.
-            end = min(total, (gaps[0][0] if gaps else arrived) + window)
+            end = min(total, (gaps[0][0] if gaps else arrived) + window, arrived + limit)
             burst = min(end, following + READ_EVERY)
             for number in range(following, burst):
                 send(number)
@@ -331,7 +337,10 @@ class Installer(Device):
             report = self._read_transfer(0.001 if following < end else 0.05, sent)
             now = time.monotonic()
             if report:
+                if not reported:
+                    log.add("usb", f"first report about {file.name}, newest block {report.newest}")
                 reported = True
+                limit = max(min(512, window), limit // 2) if report.gaps else min(window, limit + 256)
                 if (report.newest + 1, report.gaps) != (arrived, gaps):
                     changed = tried = now
                     arrived, gaps = report.newest + 1, report.gaps
@@ -340,6 +349,9 @@ class Installer(Device):
                     for number in range(first, first + count):
                         send(number)
             if now - changed > self._stall:
+                missing = sum(count for _, count in gaps)
+                state = f"{arrived} of {total} arrived, {missing} missing before that" if reported else "no reports"
+                log.add("usb", f"stalled after sending {sent} blocks, {state}")
                 raise UpdateError(f"the goggles stopped taking {file.name}")
             if now - tried > self._stall / 10 and not gaps:
                 if not reported and following == total <= window:

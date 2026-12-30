@@ -57,7 +57,8 @@ def install(goggles, package, stall=0.3, **options):
 def test_messages_have_the_traced_layout():
     assert update.build_enter() == bytes.fromhex("000400000000000000")
     assert update.build_prepare(0x01020304, 1) == bytes.fromhex("00" "0403020100000000" "0200" "01" "00")
-    assert update.build_start(0x01020304, "a.sig") == bytes.fromhex("01" "04030201" "06") + b"a.sig" + b"\0" * 3
+    start = bytes.fromhex("01" "04030201" "06") + b"a.sig" + bytes.fromhex("00" "000101")
+    assert update.build_start(0x01020304, "a.sig") == start
     assert update.build_block(5, b"data") == bytes.fromhex("0405000000") + b"data"
     assert update.build_end(b"m" * 16) == b"\3" + b"m" * 16
     assert update.build_verify() == b"\0" * 17
@@ -70,7 +71,9 @@ def test_replies_have_the_traced_layout():
     for reply in ("000100", "000400", "00020003", "00"):
         with pytest.raises(UpdateError):
             update.parse_enter(bytes.fromhex(reply))
-    assert update.parse_start(bytes.fromhex("00840340000100")) == (900, 64)
+    assert update.parse_start(bytes.fromhex("00840340000101")) == (900, 64, True)
+    # What an N3 answered when the reports were not asked for.
+    assert update.parse_start(bytes.fromhex("00d40388130100")) == (980, 5000, False)
     for reply in ("00000040000100", "00840300000100", "00ff0f40000100", "0084"):
         with pytest.raises(UpdateError):
             update.parse_start(bytes.fromhex(reply))
@@ -162,15 +165,46 @@ def test_blocks_that_never_arrive(goggles, package):
     assert max(numbers) == 100 + simulator.WINDOW - 1
 
 
-def test_small_files_without_reports(goggles, package, folder):
-    goggles.reports_small_files = False
+@pytest.fixture
+def small(folder):
+    """A version whose files all fit into one window."""
+    data = b"small" * 1000
+    config = (folder / "zv902.cfg.sig").read_bytes()
+    old = (folder / NEW).read_bytes()
+    body = config[0xE0:].replace(hashlib.md5(old).hexdigest().encode(), hashlib.md5(data).hexdigest().encode())
+    body = body.replace(f'size="{len(old)}"'.encode(), f'size="{len(data)}"'.encode())
+    head = bytearray(config[:0xE0])
+    struct.pack_into("<5I", head, 8, len(head) + len(body), 0, 0xE0, 0, len(body))
+    (folder / "zv902.cfg.sig").write_bytes(bytes(head) + body)
+    (folder / NEW).write_bytes(data)
+    return update.load_package(folder)
+
+
+def test_large_file_without_reports(goggles, package):
+    goggles.can_report = False
+    with pytest.raises(UpdateError, match="do not report about.*nothing was installed") as e:
+        install(goggles, package)
+    assert not e.value.started and 0x0A not in commands(goggles)
+
+
+def test_stall_is_explained_in_the_log(goggles, package):
+    goggles.lose = lambda number: number == 100
+    with pytest.raises(UpdateError, match="stopped taking"):
+        install(goggles, package)
+    assert any("1 missing before that" in entry["text"] for entry in log.entries())
+
+
+def test_small_files_without_reports(goggles, small, folder):
+    package = small
+    goggles.can_report = False
     install(goggles, package)
     assert commands(goggles) == [0x07, 0x08, *FILES, 0x0A, 0x41]
     assert goggles.update_files == {file.name: (folder / file.name).read_bytes() for file in package.files}
 
 
-def test_lost_block_without_reports(goggles, package):
-    goggles.reports_small_files = False
+def test_lost_block_without_reports(goggles, small):
+    package = small
+    goggles.can_report = False
     lost = []
 
     def lose(number):
@@ -183,8 +217,9 @@ def test_lost_block_without_reports(goggles, package):
     assert goggles.updated
 
 
-def test_file_that_never_arrives_without_reports(goggles, package):
-    goggles.reports_small_files = False
+def test_file_that_never_arrives_without_reports(goggles, small):
+    package = small
+    goggles.can_report = False
     goggles.lose = lambda number: number == 0
     with pytest.raises(UpdateError, match="did not arrive whole.*nothing was installed") as e:
         install(goggles, package)

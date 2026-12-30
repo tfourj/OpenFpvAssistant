@@ -112,12 +112,15 @@ The first byte of `0x2A` is the action:
 
 | Action | Payload after it |
 |---|---|
-| 1 | Starts a file: size (4 bytes), length of the name plus 1, name, 3 zeros |
+| 1 | Starts a file: size (4 bytes), length of the name plus 1, name, a zero, then the option `00 01 01` |
 | 4 | One block: its number (4 bytes, from 0), then the data. It gets no reply |
 | 3 | Ends a file: its MD5, which the goggles compare |
 
-The reply to a start has the block size at 1 (2 bytes), the number of blocks that may be on their way at 3 (2 bytes) and
-an unknown byte at 5. More can follow. The config is sent as `zv300.cfg.sig`, modules under their names in the config.
+The option has a type (0), the length of its value (1) and the value. In the Goggles 3 firmware, bit 0 of the value turns
+on the reports below.
+
+The reply to a start has the block size at 1 (2 bytes), the number of blocks that may be on their way at 3 (2 bytes),
+an unknown byte at 5 and at 6 a 1 if the reports are on. More can follow. The config is sent as `zv300.cfg.sig`, modules under their names in the config.
 
 While a file arrives, a Goggles 3 reports about every 0.1 seconds. The reports are marked as replies to `0x2A` but
 answer no request, so only their length tells them apart:
@@ -129,10 +132,13 @@ answer no request, so only their length tells them apart:
 | 5 | 8 each | Missing blocks before it: the first one and how many, up to 100 entries |
 
 The goggles only keep one window of blocks after the first missing one. Missing blocks at the very end are not listed.
+Assistant starts with a quarter of the window or less. In one mode it halves that when blocks get lost, down to 512, and
+adds 256 with every report without losses.
 
-A Goggles N3 took its config of 3360 bytes in blocks of 980, with a window of 5000. It sent no reports, so the reply to
-the end is the only sign that such a small file arrived. That was `0xF2` with a block left out and `0xF5` without any
-blocks. The file can then be started again. Whether an N3 reports on larger files is not known.
+A Goggles N3 took its config of 3360 bytes in blocks of 980, with a window of 5000. The option was
+missing then and no reports came, so the reply to the end was the only sign that the file arrived. That was `0xF2` with a
+block left out and `0xF5` without any blocks. The file can then be started again. The module of 222 MB stalled without the
+option. Sending it with the option has not been tried on an N3 yet.
 
 The N3 has a USB network interface of the RNDIS kind, interfaces 0 and 1. macOS has no driver for it, so Assistant comes
 with the HoRNDIS kernel extension. This app talks to the interface directly instead, with its own small TCP client.

@@ -63,8 +63,9 @@ class SimulatedGoggles:
         self.lose = lambda number: False
         self.blocks_left = None
         self.report_every = 0.1
-        # An N3 sent no reports for a file that fits into one window.
-        self.reports_small_files = b"zv300" not in board
+        # They only report about blocks if the start of a file asks for it.
+        self.can_report = True
+        self._reports_blocks = False
         self._file = None
         self._next_report = 0.0
         self.updated = False
@@ -151,11 +152,12 @@ class SimulatedGoggles:
 
     def _start_file(self, payload):
         size, length = struct.unpack_from("<IB", payload, 1)
-        name = payload[6:6 + length]
-        if len(payload) != length + 8 or name[-1:] != b"\0" or payload[-2:] != b"\0\0":
+        name, option = payload[6:6 + length], payload[6 + length:]
+        if name[-1:] != b"\0" or len(option) < 2 or len(option) != 2 + option[1]:
             return REFUSED
+        self._reports_blocks = self.can_report and bool(option[1] and option[2] & 1)
         self._file = _IncomingFile(name[:-1].decode(), size)
-        return struct.pack("<BHHBB", 0, BLOCK_SIZE, WINDOW, 1, 0)
+        return struct.pack("<BHHBB", 0, BLOCK_SIZE, WINDOW, 1, self._reports_blocks)
 
     def _store(self, payload):
         if self.blocks_left == 0:
@@ -175,9 +177,6 @@ class SimulatedGoggles:
         self.update_files[file.name] = bytes(file.data)
         self._file = None
         return b"\0"
-
-    def _reports_file(self):
-        return self.reports_small_files or self._file.size > BLOCK_SIZE * WINDOW
 
     def _report_file(self):
         """Tell how far the file got, as real ones do ten times a second."""
@@ -233,7 +232,7 @@ class SimulatedGoggles:
         return REFUSED
 
     def read(self, timeout):
-        if not self._replies and self._file and self._reports_file():
+        if not self._replies and self._file and self._reports_blocks:
             wait = self._next_report - time.monotonic()
             if wait > timeout:
                 time.sleep(timeout)
