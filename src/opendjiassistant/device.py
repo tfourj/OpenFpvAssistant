@@ -1,0 +1,129 @@
+"""Reads a device's identity and activation status. Every command here only reads."""
+
+import enum
+import struct
+import time
+from dataclasses import dataclass
+
+from .duml import NEEDS_REPLY, Address, Decoder, Packet
+from .transport import TransportError, find_ports
+
+PC = Address(0x0A, 1)
+ANY = Address(0x1F)
+
+
+class DeviceError(Exception):
+    pass
+
+
+class ReadCommand(enum.Enum):
+    """The only commands this app can send: set, command, flags and payload."""
+
+    VERSION = (0x00, 0x01, NEEDS_REPLY, b"")
+    ACTIVATION = (0x00, 0x32, NEEDS_REPLY | 2, b"\x31\x31\0\0\0")
+
+
+@dataclass(frozen=True)
+class DeviceInfo:
+    board: str
+    product: str
+    loader: str
+    firmware: str
+    activated: bool | None
+    serial: str | None
+
+
+def format_version(value):
+    return ".".join(f"{part:02d}" for part in struct.pack(">I", value))
+
+
+def product_id(board):
+    """zv902_gl ver.A is the board, zv902 is what DJI's server calls the product."""
+    name = board.split()[0].lower() if board.split() else ""
+    return name.rsplit("_", 1)[0]
+
+
+def parse_version(payload):
+    if len(payload) < 26:
+        raise DeviceError("the version reply is too short")
+    board = payload[2:18].split(b"\0")[0].decode("ascii", "replace").strip()
+    loader, firmware = struct.unpack_from("<II", payload, 18)
+    return board, format_version(loader), format_version(firmware)
+
+
+def parse_activation(payload):
+    if len(payload) < 20:
+        raise DeviceError("the activation reply is too short")
+    length = payload[19]
+    serial = payload[20:20 + length]
+    if len(serial) != length or not serial.isascii():
+        raise DeviceError("the activation reply has an unknown layout")
+    return bool(payload[1] & 1), serial.rstrip(b"\0").decode() or None
+
+
+class Device:
+    def __init__(self, transport):
+        self._transport = transport
+        self._decoder = Decoder()
+        self._sequence = 0
+
+    def close(self):
+        self._transport.close()
+
+    def request(self, command, receiver=ANY, timeout=1.0, tries=3):
+        """Send a read command and return (sender, payload) of the matching reply."""
+        if not isinstance(command, ReadCommand):
+            raise TypeError("only read commands can be sent")
+        command_set, number, flags, payload = command.value
+        for _ in range(tries):
+            self._sequence = self._sequence % 0xFFFF + 1
+            packet = Packet(PC, receiver, self._sequence, flags, command_set, number, payload)
+            self._transport.write(packet.pack())
+            reply = self._wait(packet, timeout)
+            if reply is None:
+                continue
+            if not reply.payload:
+                raise DeviceError("the device sent an empty reply")
+            if reply.payload[0]:
+                raise DeviceError(f"the device refused the request, code {reply.payload[0]:#04x}")
+            return reply.sender, reply.payload
+        raise DeviceError("no reply from the device")
+
+    def _wait(self, sent, timeout):
+        end = time.monotonic() + timeout
+        while (left := end - time.monotonic()) > 0:
+            for packet in self._decoder.feed(self._transport.read(left)):
+                same = (packet.sequence, packet.command_set, packet.command)
+                if packet.is_reply and same == (sent.sequence, sent.command_set, sent.command):
+                    return packet
+        return None
+
+    def info(self):
+        sender, payload = self.request(ReadCommand.VERSION)
+        board, loader, firmware = parse_version(payload)
+        try:
+            activated, serial = parse_activation(self.request(ReadCommand.ACTIVATION, sender)[1])
+        except DeviceError:
+            activated = serial = None
+        return DeviceInfo(board, product_id(board), loader, firmware, activated, serial)
+
+
+def read_connected():
+    """Return the first connected device that answers, or None when nothing is connected."""
+    ports = find_ports()
+    errors = []
+    for port in ports:
+        try:
+            device = Device(port.open())
+        except TransportError as e:
+            errors.append(f"{port.name}: {e}")
+            continue
+        try:
+            return device.info()
+        except (DeviceError, TransportError) as e:
+            errors.append(f"{port.name}: {e}")
+        finally:
+            device.close()
+    if errors:
+        raise DeviceError("; ".join(errors))
+    return None
