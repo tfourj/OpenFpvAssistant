@@ -106,7 +106,8 @@ byte is the action.
 4. Assistant posts the blocks to DJI.
 5. Each block in DJI's reply is written to the goggles as is. DJI's server makes these, so activation can't work
    offline.
-6. Assistant sets the country code. The restart command is `0x38`.
+6. Assistant sets the country code. It then restarts only `wm169`, `wm1695_vt`, `za530`, `za5305` and `wa520`, with
+   command `0x38`. The Goggles 3 and N3 are not restarted, and the N3 reported it was activated without a restart.
 
 Request from the goggles, `0x33`:
 
