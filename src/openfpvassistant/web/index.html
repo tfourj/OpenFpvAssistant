@@ -151,6 +151,8 @@
   #settings .value { color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   #settings .value[data-state="good"] { color: var(--good); }
   #settings .value[data-state="bad"] { color: var(--bad); }
+  #request-rows .row { flex-wrap: nowrap; }
+  #request-rows .value { text-align: right; }
   .switch { display: flex; align-items: center; gap: 14px; font-size: 15px; color: var(--text); cursor: pointer; }
   .switch input { width: 18px; height: 18px; margin: 0 0 0 auto; padding: 0; accent-color: var(--accent); }
   .pill {
@@ -276,6 +278,8 @@
     <section class="panel"><ul id="device-rows"></ul></section>
     <div class="head"><h2>Storage</h2></div>
     <section class="panel"><ul id="storage-rows" aria-live="polite"></ul></section>
+    <div class="head"><h2>Web requests</h2></div>
+    <section class="panel"><ul id="request-rows" aria-live="polite"></ul></section>
     <div class="head"><h2>App updates</h2></div>
     <section class="panel"><ul id="release-rows" aria-live="polite"></ul></section>
   </div>
@@ -300,6 +304,11 @@
   <button id="sign-in-close" class="plain close" aria-label="Close">✕</button>
   <h2 id="sign-in-title">Sign in to your DJI account</h2>
   <div id="sign-in-form"></div>
+</dialog>
+<dialog id="request" aria-labelledby="request-title">
+  <button id="request-close" class="plain close" aria-label="Close">✕</button>
+  <h2 id="request-title"></h2>
+  <div id="request-form"></div>
 </dialog>
 <dialog id="files" aria-labelledby="files-title">
   <button id="files-close" class="plain close" aria-label="Close">✕</button>
@@ -1398,7 +1407,7 @@ function closeSettings() {
 
 const showSettings = () => Promise.all([
   fillRows("status-rows", statusRows), fillRows("device-rows", deviceRows), fillRows("storage-rows", storageRows),
-  fillRows("release-rows", releaseRows),
+  fillRows("request-rows", requestRows), fillRows("release-rows", releaseRows),
 ]);
 
 const fileSources = { installed: "From DJI Assistant 2", saved: "Saved in the app", chosen: "From your own copy" };
@@ -1671,6 +1680,46 @@ function optionRow(name, textContent, on) {
   return make("li", {}, make("label", { className: "switch" }, textContent, input));
 }
 
+async function requestRows() {
+  const settings = await api("settings");
+  const change = (name, title, hint, note) => make("button", {
+    textContent: "Change", ariaLabel: `Change ${title}`,
+    onclick: () => changeRequest(name, title, settings[name], hint, note),
+  });
+  const proxyNote = "The captcha page does not use the proxy.";
+  return [
+    row("User agent", settings.user_agent ?? "Default", "", change("user_agent", "User agent", "Default")),
+    row("Proxy", settings.proxy ?? "Not set", "", change("proxy", "Proxy", "127.0.0.1:8080", proxyNote)),
+    optionRow("new_device_id", "New device ID for each sign in", settings.new_device_id),
+  ];
+}
+
+/** Asks for a value that goes with all web requests. An empty one removes it. */
+function changeRequest(name, title, value, placeholder, note) {
+  const input = make("input", {
+    type: "text", value: value ?? "", placeholder, ariaLabel: title, autocomplete: "off", spellcheck: false,
+  });
+  const button = make("button", { className: "main", textContent: "Save" });
+  const notes = note ? [make("span", { className: "muted", textContent: note })] : [];
+  const form = make("form", {}, input, ...notes, button);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    form.querySelector(".error")?.remove();
+    button.disabled = true;
+    try {
+      applyOptions(await api(`settings/${name}`, "POST", { value: input.value }));
+      $("request").close();
+      fillRows("request-rows", requestRows);
+    }
+    catch (error) { form.append(problem(error)); input.focus(); }
+    button.disabled = false;
+  };
+  $("request-title").textContent = title;
+  $("request-form").replaceChildren(form);
+  $("request").showModal();
+  input.focus();
+}
+
 const openRelease = version => api(`release/open/${version}`, "POST");
 // The newer version of the app that was found last, or null.
 let foundRelease = null;
@@ -1818,6 +1867,7 @@ $("ports-close").onclick = () => $("ports").close();
 $("access-close").onclick = () => $("access").close();
 $("release-close").onclick = () => $("release").close();
 $("files-close").onclick = () => $("files").close();
+$("request-close").onclick = () => $("request").close();
 $("add-files").onclick = () => api("assistant").then(showFiles, () => {});
 $("sign-in-close").onclick = () => $("sign-in").close();
 // Nothing typed stays behind in a closed dialog.
