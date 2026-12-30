@@ -26,21 +26,21 @@ for FPV goggles and air units. It does not replace the older FPV Series app.
 | List, compare and download firmware | ✅ Works |
 | Show product, firmware, serial number and activation status | ✅ Works |
 | Sign in to a DJI account | ✅ Works, with Google's captcha when DJI asks for it |
-| Activate a device | ✅ Works on a Goggles N3<br>❓ Not tried on a Goggles 3, O4 Air Unit or O4 Air Unit Pro<br>See [how it works](docs/protocol.md#activation) |
+| Activate a device | ✅ Works on a Goggles N3<br>🟠 Not tried on a Goggles 3, O4 Air Unit or O4 Air Unit Pro<br>See [how it works](docs/protocol.md#activation) |
 | Tell about new versions of the app | ✅ Works, also for beta versions |
-| Install an update | ✅ Works on a Goggles N3, tried between 01.00.0100, 01.00.0900, 01.00.1000 and 01.00.1500, also back to an older version<br>✅ Works on an O4 Air Unit Pro<br>❓ Not tried on a Goggles 3 or O4 Air Unit<br>See [how it works](docs/protocol.md#update) |
+| Install an update | ✅ Works on a Goggles N3, tried between 01.00.0100, 01.00.0900, 01.00.1000 and 01.00.1500, also back to an older version<br>✅ Works on an O4 Air Unit Pro<br>🟠 Not tried on a Goggles 3 or O4 Air Unit<br>See [how it works](docs/protocol.md#update) |
 
 ## Compatibility
 
-✅ Works | ❌ Not supported | ❓ Not tested
+✅ Works | ❌ Not supported | 🟠 Not tested
 
 | Device | Device info | Firmware list | Activation | Update |
 |---|---|---|---|---|
-| DJI Goggles 3 | ✅ | ✅ | ❓ | ❓ |
+| DJI Goggles 3 | ✅ | ✅ | 🟠 | 🟠 |
 | DJI Goggles N3 | ✅ | ✅ | ✅ | ✅ |
-| DJI O4 Air Unit | ❓ | ✅ | ❓ | ❓ |
-| DJI O4 Air Unit Pro | ✅ | ✅ | ❓ | ✅ |
-| Other DJI devices | ❓ | ❓ | ❌ | ❌ |
+| DJI O4 Air Unit | 🟠 | ✅ | 🟠 | 🟠 |
+| DJI O4 Air Unit Pro | ✅ | ✅ | 🟠 | ✅ |
+| Other DJI devices | 🟠 | 🟠 | ❌ | ❌ |
 
 | System | State |
 |---|---|
