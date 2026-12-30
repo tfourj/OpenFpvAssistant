@@ -23,7 +23,7 @@ for FPV goggles and air units. It does not replace the older FPV Series app.
 
 | Feature | State |
 |---|---|
-| List, compare and download firmware | ✅ Works |
+| List, compare, download and import firmware | ✅ Works |
 | Show product, firmware, serial number and activation status | ✅ Works |
 | Sign in to a DJI account | ✅ Works, with Google's captcha when DJI asks for it |
 | Activate a device | ✅ Works on a Goggles N3<br>🟠 Not tried on a Goggles 3, O4 Air Unit or O4 Air Unit Pro<br>See [how it works](docs/protocol.md#activation) |

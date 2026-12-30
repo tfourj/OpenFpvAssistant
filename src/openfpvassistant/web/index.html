@@ -163,6 +163,7 @@
   .pills:empty { display: none; }
   .notes { margin: 6px 0 0; white-space: pre-line; color: var(--muted); max-width: 65ch; }
   .error { color: var(--bad); margin: 0; overflow-wrap: anywhere; }
+  #import-error .error { margin-bottom: 14px; }
   progress { width: 100%; height: 8px; accent-color: var(--accent); }
   table { margin-top: 12px; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
   caption { padding-bottom: 4px; text-align: left; }
@@ -251,7 +252,12 @@
       <button id="refresh" class="end" data-icon="refresh">Refresh</button>
     </div>
     <div id="devices" class="cards" aria-live="polite"></div>
-    <div class="head"><h2>Firmware browser</h2></div>
+    <div class="head">
+      <h2>Firmware browser</h2>
+      <button id="import" class="end" data-icon="folder">Import files</button>
+      <input id="import-files" type="file" multiple hidden>
+    </div>
+    <div id="import-error" role="alert"></div>
     <div id="products" class="cards"></div>
   </div>
   <div id="product" hidden>
@@ -800,7 +806,7 @@ function showUpdate(title, locked, ...content) {
   if (!$("update").open) $("update").showModal();
 }
 
-function openUpdate(device, version) {
+function openUpdate(device, { version, listed }) {
   const list = make("dl");
   const rows = [["New version", version], ["Installed firmware module", device.firmware ?? "Unknown"],
     ["Serial number", `ends in ${device.serial.slice(-4)}`]];
@@ -815,6 +821,8 @@ function openUpdate(device, version) {
   });
   showUpdate(`Update ${names[device.product] ?? device.product}`, false, list,
     ...(device.tried ? [] : [line("Nobody has tried an update with this app on this device yet.")]),
+    ...(listed === false ? [line("DJI does not offer this version. It may have been removed because of a problem.")]
+      : []),
     line("The files are downloaded if needed and sent first. You are asked again before anything is installed."),
     line("Use a full battery and keep the computer awake."), button);
 }
@@ -915,11 +923,13 @@ async function loadFirmware(id, device, again = false) {
   let content;
   try {
     const list = again ? api(`firmware/${id}/check`, "POST") : api(`firmware/${id}`);
-    const [{ releases, checked }, downloads] = await during(again ? "Checking for firmware" : "Loading firmware list",
+    const title = again ? "Checking for firmware" : "Loading firmware list";
+    const [{ releases, checked, error }, downloads] = await during(title,
       Promise.all([list, api(`firmware/${id}/downloads`)]));
     if (again) knownReleases.clear();
     if (left()) return;
-    $("checked").textContent = describeCheck(checked);
+    if (error) $("checked").replaceChildren(problem({ message: error }));
+    else $("checked").textContent = describeCheck(checked);
     if (again && shown) showDetails(shown);
     saved = downloads.versions;
     showLabel = downloads.show;
@@ -965,10 +975,12 @@ function releaseRow(id, release, older, latest, device) {
     const pills = [latest && "Latest", installed === release.version && "Installed"].filter(Boolean);
     row.querySelector(".pills").replaceChildren(
       ...pills.map(textContent => make("span", { className: "pill", textContent })));
-    const state = [release.listed ? release.date : "Not offered by DJI", saved[release.version] && "Downloaded"];
+    const origin = release.listed === false ? "Not offered by DJI" : release.date;
+    const state = [origin, saved[release.version] && "Downloaded"];
     row.querySelector(".grow").textContent = state.filter(Boolean).join(" · ");
-    // DJI does not send versions it does not list. Files that were downloaded before can still be managed.
-    if (!release.listed && (device || !(release.version in saved))) actions.replaceChildren();
+    // DJI does not send versions it does not list. Files that are saved can still be installed and managed.
+    const usable = release.listed || (device ? saved[release.version] : release.version in saved);
+    if (!usable) actions.replaceChildren();
     else actions.replaceChildren(...device ? [installButton(release)] : fileButtons(id, release, details));
   };
   item.showSaved();
@@ -982,7 +994,7 @@ function installButton(release) {
   const text = saved[release.version] ? "Install" : "Download & Install";
   const button = iconButton("install", text, "get");
   button.setAttribute("aria-label", `${text} ${release.version}`);
-  button.onclick = () => openUpdate(shown, release.version);
+  button.onclick = () => openUpdate(shown, release);
   return button;
 }
 
@@ -1024,9 +1036,31 @@ function fileButtons(id, release, details) {
   const download = async () => showDownloads((await post("download")).downloads);
   const again = async () => showDownloads((await post("download-again")).downloads);
   if (!(version in saved)) return [add("download", "Download", "get", download)];
-  if (!saved[version]) return [add("download", "Continue download", "get", download), remove];
-  return [add("folder", showLabel, "show", () => post("show")),
-    add("refresh", "Re-download", "get", again), remove];
+  const fetching = saved[version] ? add("refresh", "Re-download", "get", again)
+    : add("download", "Continue download", "get", download);
+  const show = add("folder", showLabel, "show", () => post("show"));
+  return [...(saved[version] ? [show] : []), ...(release.listed ? [fetching] : []), remove];
+}
+
+/** Sends the files of one version that was copied from another computer, the config first. */
+async function importFiles(chosen) {
+  $("import-error").replaceChildren();
+  const isConfig = file => file.name.endsWith(".cfg.sig");
+  const files = [...chosen].sort((a, b) => isConfig(b) - isConfig(a));
+  if (!files.length) return;
+  $("import").disabled = true;
+  try {
+    const list = JSON.stringify(files.map(file => [file.name, file.size]));
+    const headers = { "X-Token": token, "X-Files": encodeURIComponent(list) };
+    const sending = fetch("/api/firmware-import", { method: "POST", headers, body: new Blob(files) });
+    const reply = await during("Importing firmware", sending);
+    const result = await reply.json();
+    if (!reply.ok) throw new Error(result.error);
+    // Another page may have been opened meanwhile.
+    if (!$("home").hidden) openProduct(result.product, connected?.product === result.product ? connected : null);
+    else if (product === result.product) loadFirmware(product, shown);
+  } catch (error) { $("import-error").replaceChildren(problem(error)); }
+  $("import").disabled = false;
 }
 
 async function refreshSaved() {
@@ -1866,6 +1900,12 @@ $("choose").onclick = () => openPorts();
 $("ports-close").onclick = () => $("ports").close();
 $("access-close").onclick = () => $("access").close();
 $("release-close").onclick = () => $("release").close();
+$("import").onclick = () => $("import-files").click();
+$("import-files").onchange = event => {
+  importFiles(event.target.files);
+  // The same files can be chosen again after an error.
+  event.target.value = "";
+};
 $("files-close").onclick = () => $("files").close();
 $("request-close").onclick = () => $("request").close();
 $("add-files").onclick = () => api("assistant").then(showFiles, () => {});

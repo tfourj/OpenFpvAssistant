@@ -1,5 +1,6 @@
 """The app window: a page served only to this computer, with a small JSON API behind it."""
 
+import contextlib
 import hmac
 import json
 import os
@@ -16,6 +17,7 @@ from dataclasses import asdict
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
+from urllib.parse import unquote
 
 from . import __version__, about, account, activation, assistant, connected, firmware, known, log, login
 from . import releases as app_releases
@@ -35,7 +37,7 @@ EXPECTED = (
 DEMO_PORTS = [{"name": "demo", "kind": "usb", "product": 0x1020}]
 MAX_BODY = 16 * 1024
 # DJI's installer has 567 MB.
-MAX_INSTALLER = 2 * 1024 ** 3
+MAX_UPLOAD = 2 * 1024 ** 3
 # States of a download that has not ended.
 ACTIVE = ("waiting", "running", "stopping")
 # Opens a folder, and what the button for it says.
@@ -245,10 +247,20 @@ class App:
         return self.account()
 
     def releases(self, product, again=False):
-        releases, checked = self._cache.releases(product, signing.read_signing_value(self.service), again)
+        """Return DJI's list with the known and saved versions. listed is None if DJI's list could not be read."""
+        error = checked = None
+        try:
+            releases, checked = self._cache.releases(product, signing.read_signing_value(self.service), again)
+        except (firmware.FirmwareError, signing.SigningError) as e:
+            # A new check that failed leaves the list that is shown.
+            if again:
+                raise
+            log.add("error", str(e))
+            releases, error = [], str(e)
         listed = {release.version for release in releases}
-        merged = [asdict(r) | {"listed": r.version in listed} for r in known.merge(product, releases)]
-        return {"releases": merged, "checked": checked}
+        merged = known.merge(product, releases, firmware.find_downloads(self.folder, product))
+        values = [asdict(r) | {"listed": None if error else r.version in listed} for r in merged]
+        return {"releases": values, "checked": checked, "error": error}
 
     def changes(self, product, old, new):
         value = signing.read_signing_value(self.service)
@@ -390,6 +402,19 @@ class App:
             firmware.remove(folder)
             self._queue = [job for job in self._queue if job["folder"] != folder]
         return self.downloads(product)
+
+    def import_firmware(self, files, read):
+        """Save a version from files the page sends."""
+        @contextlib.contextmanager
+        def claim(product, version):
+            with self._lock:
+                if self._updating() or self._find_active(product, version):
+                    raise firmware.FirmwareError("wait for the running download or update first")
+                yield
+
+        product, version = firmware.import_version(self.folder, files, read, update.REAL_PRODUCTS, claim)
+        log.add("app", f"{product} {version} imported and verified")
+        return {"product": product, "version": version}
 
     def queue(self):
         with self._lock:
@@ -560,7 +585,10 @@ class App:
                     send(folder)
             else:
                 folder = firmware.version_folder(self.folder, product, version)
-                firmware.download(product, version, signing.read_signing_value(self.service), folder, downloaded)
+                progress("Checking the files", None)
+                # DJI is not asked for a version that is saved, since it may have removed it.
+                if not firmware.is_verified(folder, product, version):
+                    firmware.download(product, version, signing.read_signing_value(self.service), folder, downloaded)
                 send(folder)
             result = {"state": "done"}
         except EXPECTED as e:
@@ -752,7 +780,8 @@ def make_server(app, port=0):
                 r"/api/release/open/(v[0-9a-z.-]+)": app.open_release,
                 r"/api/assistant/download": app.download_files,
                 r"/api/assistant/cancel": app.cancel_files,
-                r"/api/assistant/installer": self._take_installer,
+                r"/api/assistant/installer": lambda: self._take(app.take_files),
+                r"/api/firmware-import": lambda: self._take(partial(app.import_firmware, self._sent_files())),
                 r"/api/account/sign-in": lambda: app.sign_in(self._body()),
                 r"/api/account/sign-out": app.sign_out,
                 r"/api/account/use/(app|assistant)": app.use_account,
@@ -763,20 +792,32 @@ def make_server(app, port=0):
                 r"/api/update/cancel": app.cancel_installation,
             })
 
-        def _take_installer(self):
+        def _sent_files(self):
+            """Return the name and size of each file in the body, which has them one after another."""
+            try:
+                files = json.loads(unquote(self.headers.get("X-Files", "")))
+                files = [(name, size) for name, size in files]
+            except (ValueError, TypeError):
+                files = []
+            if not all(isinstance(name, str) and type(size) is int and size >= 0 for name, size in files):
+                files = []
+            return files
+
+        def _take(self, use):
+            """Pass use a function that reads what the page sends."""
             length = self.headers.get("Content-Length", "")
-            if not length.isdecimal() or int(length) > MAX_INSTALLER:
+            if not length.isdecimal() or int(length) > MAX_UPLOAD:
                 raise assistant.AssistantError("the file is too large")
             left = int(length)
 
-            def more():
+            def more(size=assistant.CHUNK):
                 nonlocal left
-                data = self.rfile.read(min(left, assistant.CHUNK))
+                data = self.rfile.read(min(left, size))
                 left -= len(data)
                 return data
 
             try:
-                return app.take_files(more)
+                return use(more)
             finally:
                 # The page only gets the answer once everything it sends was read.
                 while more():
