@@ -1,11 +1,12 @@
 import http.client
 import json
+import os
 import threading
 import time
 
 import pytest
 
-from openfpvassistant import account, connected, firmware, login, signing
+from openfpvassistant import account, connected, firmware, login, signing, simulator, update
 from openfpvassistant.device import DeviceError, DeviceInfo
 from openfpvassistant.server import App, make_server
 
@@ -244,3 +245,112 @@ def test_choosing_an_account_needs_a_new_check(client, real, monkeypatch):
     assert (status, json.loads(body)) == (200, {"source": "assistant", "available": ["app", "assistant"]})
     assert chosen == ["assistant"] and start(client, key)[0] == 502 and real == []
     assert client("/api/account/use/other", "POST")[0] == 404
+
+
+def post(client, path, **values):
+    status, body = client(f"/api/update/{path}", "POST", json.dumps(values))
+    return status, json.loads(body)
+
+
+def follow_update(client, *states):
+    for _ in range(500):
+        state = json.loads(client("/api/update")[1])
+        if state["state"] in states:
+            return state
+        time.sleep(0.01)
+    raise AssertionError(f"still {state}")
+
+
+CHOSEN = {"product": "zv300", "version": "01.00.1500", "serial": "DEMO0000000000"}
+
+
+def test_demo_update(client, monkeypatch):
+    monkeypatch.setattr(firmware, "download", None)
+    monkeypatch.setattr(connected, "install", None)
+    goggles = client.app._demo_goggles
+    assert json.loads(client("/api/device")[1])["updates"] is True
+    assert post(client, "start", **CHOSEN)[0] == 200
+    waiting = follow_update(client, "confirm", "failed")
+    assert waiting["state"] == "confirm" and not goggles.updated and not client.app.busy()
+    assert post(client, "start", **CHOSEN)[0] == 502
+    assert client("/api/firmware/zv300/download/01.00.1500", "POST")[0] == 502
+    assert post(client, "install", id="wrong")[0] == 502 and post(client, "install")[0] == 502
+    status, state = post(client, "install", id=waiting["id"])
+    assert status == 200 and state["phase"] == "install"
+    done = follow_update(client, "done", "failed")
+    assert (done["state"], done["started"]) == ("done", True) and goggles.updated
+    assert post(client, "install", id=waiting["id"])[0] == 502
+    assert post(client, "cancel")[0] == 502
+
+
+def test_update_is_cancelled_before_installing(client):
+    post(client, "start", **CHOSEN)
+    follow_update(client, "confirm")
+    assert post(client, "cancel")[0] == 200
+    state = follow_update(client, "failed")
+    assert "nothing was installed" in state["error"] and state["started"] is False
+    assert not client.app._demo_goggles.updated
+
+
+@pytest.fixture
+def real_update(client, monkeypatch):
+    """Not the demo, but with the download and the goggles replaced."""
+    client.app.demo = False
+    calls = []
+
+    def download(product, version, value, folder, progress):
+        calls.append((product, version))
+        os.makedirs(folder)
+        simulator.write_version(folder, product)
+        progress(1, 1)
+
+    def install(package, serial, progress, confirm):
+        calls.append(serial)
+        progress("Sending", 50)
+        if not confirm():
+            raise update.UpdateError("stopped, nothing was installed, restart the goggles")
+        assert client.app.busy()
+        calls.append("installed")
+
+    monkeypatch.setattr(firmware, "download", download)
+    monkeypatch.setattr(connected, "install", install)
+    return calls
+
+
+def test_update_downloads_and_installs(client, real_update):
+    post(client, "start", **CHOSEN)
+    key = follow_update(client, "confirm")["id"]
+    assert real_update == [("zv300", "01.00.1500"), "DEMO0000000000"]
+    post(client, "install", id=key)
+    assert follow_update(client, "done", "failed")["state"] == "done"
+    assert real_update[-1] == "installed"
+
+
+def test_update_is_cancelled_while_downloading(client, real_update, monkeypatch):
+    reached, go_on = threading.Event(), threading.Event()
+
+    def download(product, version, value, folder, progress):
+        reached.set()
+        go_on.wait(5)
+        progress(1, 2)
+
+    monkeypatch.setattr(firmware, "download", download)
+    post(client, "start", **CHOSEN)
+    assert reached.wait(5) and post(client, "cancel")[0] == 200
+    go_on.set()
+    assert follow_update(client, "failed")["error"] == "stopped" and real_update == []
+
+
+@pytest.mark.parametrize("values", [
+    {}, CHOSEN | {"serial": ""}, CHOSEN | {"version": "../x"}, CHOSEN | {"product": "zv902"}, CHOSEN | {"serial": 1},
+])
+def test_bad_updates_are_refused(client, real_update, values):
+    assert post(client, "start", **values)[0] == 502
+    assert real_update == [] and json.loads(client("/api/update")[1]) == {"state": "idle"}
+
+
+def test_updates_need_the_token_and_post(client, real_update):
+    for path in ("start", "install", "cancel"):
+        assert client(f"/api/update/{path}", "POST", json.dumps(CHOSEN), **{"X-Token": "wrong"})[0] == 403
+        assert client(f"/api/update/{path}")[0] == 404
+    assert real_update == []

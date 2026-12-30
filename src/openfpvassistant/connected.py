@@ -1,12 +1,12 @@
-"""Activates connected goggles in two steps: one that only reads, and one to start after the user agrees."""
+"""Activates or updates connected goggles, in both cases only after the user agrees."""
 
 import os
 from dataclasses import dataclass, field
 
-from . import account, signing
+from . import account, signing, update
 from .activation_server import DJI, ActivationServer
 from .activator import Activator, BlockReader
-from .device import DeviceError, DeviceInfo, use_connected
+from .device import DeviceError, DeviceInfo, reopen_connected, use_connected
 
 
 @dataclass(frozen=True)
@@ -62,3 +62,13 @@ def activate(found, progress):
         raise DeviceError("the goggles were disconnected, nothing was sent to DJI")
     os.remove(saved)
     return info
+
+
+def install(package, serial, progress, confirm):
+    """Update the goggles with this serial number. confirm is asked before anything is installed."""
+    def run(installer):
+        installer.install(package, serial, progress, confirm)
+        return True
+
+    if use_connected(lambda transport: update.Installer(transport, reconnect=reopen_connected), run) is None:
+        raise DeviceError("the goggles are not connected anymore")

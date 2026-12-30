@@ -5,13 +5,14 @@ import json
 import os
 import re
 import secrets
+import tempfile
 import threading
 import traceback
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 
-from . import account, connected, firmware, log, login, signing, update
+from . import account, connected, firmware, log, login, signing, simulator, update
 from .activator import Activator, BlockReader
 from .device import MODULES, NO_PACKAGE, Device, DeviceError, read_connected
 from .simulator import SimulatedGoggles, SimulatedServer
@@ -23,7 +24,7 @@ EXPECTED = (
 )
 MAX_BODY = 16 * 1024
 # The page asks for these again and again while something runs.
-POLLED = ("/api/job", "/api/activation", "/api/activation/reading")
+POLLED = ("/api/job", "/api/activation", "/api/activation/reading", "/api/update")
 
 
 class App:
@@ -37,13 +38,17 @@ class App:
         self._found = None
         self._activation = {"state": "idle"}
         self._reading = None
+        self._install = {"state": "idle"}
+        self._cancelled = False
+        self._answered = threading.Event()
         self._demo_signed_in = False
         self._demo_goggles = SimulatedGoggles(activated=False, board=b"zv300 gl Ver.A")
 
     def device(self):
         with self._usb:
             info = Device(self._demo_goggles).info() if self.demo else read_connected()
-        return {"device": asdict(info) if info else None, "demo": self.demo}
+        updates = bool(info and info.serial) and (self.demo or info.product in update.REAL_PRODUCTS)
+        return {"device": asdict(info) if info else None, "demo": self.demo, "updates": updates}
 
     def account(self):
         """Say whether a user ID is available and where it came from, without the ID itself."""
@@ -133,8 +138,8 @@ class App:
         firmware.check_product(product)
         firmware.check_version(version)
         with self._lock:
-            if self._job["state"] == "running":
-                raise firmware.FirmwareError("another download is running")
+            if self._job["state"] == "running" or self._updating():
+                raise firmware.FirmwareError("another download or an update is running")
             self._job = {"state": "running", "version": version, "done": 0, "total": 0}
         threading.Thread(target=self._download, args=(product, version), daemon=True).start()
         return self.job()
@@ -156,15 +161,116 @@ class App:
             self._update(state="failed", error="the download stopped unexpectedly")
             raise
 
+    def _updating(self):
+        return self._install["state"] in ("running", "confirm")
+
+    def installation(self):
+        with self._lock:
+            return dict(self._install)
+
+    def start_installation(self, values):
+        """Download a version if needed and send it to the goggles, then wait for confirm_installation."""
+        product, version, serial = (values.get(name) for name in ("product", "version", "serial"))
+        if not all(isinstance(value, str) and value for value in (product, version, serial)):
+            raise update.UpdateError("choose the goggles and a version first")
+        firmware.check_product(product)
+        firmware.check_version(version)
+        if not self.demo and product not in update.REAL_PRODUCTS:
+            raise update.UpdateError(f"updates are not supported on {product} yet")
+        with self._lock:
+            if self._updating() or self._job["state"] == "running":
+                raise update.UpdateError("another download or an update is running")
+            self._cancelled = False
+            self._answered.clear()
+            self._install = {
+                "state": "running", "phase": "download", "product": product, "version": version, "percent": None,
+            }
+        threading.Thread(target=self._run_installation, args=(product, version, serial), daemon=True).start()
+        return self.installation()
+
+    def confirm_installation(self, values):
+        with self._lock:
+            if self._install["state"] != "confirm" or values.get("id") != self._install["id"]:
+                raise update.UpdateError("nothing is waiting to be installed")
+            self._install.update(state="running", phase="install", percent=None)
+            del self._install["id"]
+        self._answered.set()
+        return self.installation()
+
+    def cancel_installation(self):
+        with self._lock:
+            if self._install.get("phase") == "install" or not self._updating():
+                raise update.UpdateError("there is nothing to cancel, or the installation has already started")
+            self._cancelled = True
+        self._answered.set()
+        return self.installation()
+
+    def _ask_to_install(self):
+        with self._lock:
+            if not self._cancelled:
+                self._install.update(state="confirm", id=secrets.token_urlsafe(16), percent=None)
+        self._answered.wait()
+        with self._lock:
+            return self._install["phase"] == "install" and not self._cancelled
+
+    def _run_installation(self, product, version, serial):
+        shown = None
+
+        def progress(step, percent):
+            nonlocal shown
+            if step != shown:
+                shown = step
+                log.add("app", step)
+            with self._lock:
+                # Once the user agreed to install, stopping here would only lose sight of the goggles.
+                if self._cancelled and self._install["phase"] != "install":
+                    raise update.UpdateError("stopped")
+                self._install.update(step=step, percent=percent)
+
+        def downloaded(done, total):
+            progress("Downloading", done * 100 // total if total else None)
+
+        def send(folder):
+            with self._lock:
+                self._install.update(phase="send", percent=None)
+            progress("Checking the files", None)
+            package = update.load_package(folder)
+            with self._usb:
+                if self.demo:
+                    installer = update.Installer(self._demo_goggles, reconnect=lambda: iter([self._demo_goggles]))
+                    installer.install(package, serial, progress, self._ask_to_install)
+                else:
+                    connected.install(package, serial, progress, self._ask_to_install)
+
+        result = {"state": "failed", "error": "the update stopped unexpectedly"}
+        try:
+            if self.demo:
+                with tempfile.TemporaryDirectory() as folder:
+                    simulator.write_version(folder, product)
+                    send(folder)
+            else:
+                folder = os.path.join(self.folder, f"{product}-{version}")
+                firmware.download(product, version, signing.read_signing_value(self.service), folder, downloaded)
+                send(folder)
+            result = {"state": "done"}
+        except EXPECTED as e:
+            result["error"] = str(e)
+        finally:
+            failed = "error" in result
+            log.add("error" if failed else "app", result.get("error", "the goggles report the update is done"))
+            with self._lock:
+                started = self._install["phase"] == "install"
+                self._install = result | {"product": product, "version": version, "started": started}
 
     def activation(self):
         with self._lock:
             return dict(self._activation)
 
     def busy(self):
-        """Whether an activation is running, which must not be cut off."""
+        """Whether an activation or installation is running, which must not be cut off."""
         with self._lock:
-            return self._activation["state"] == "running"
+            installing = self._install["state"] == "running" and self._install["phase"] == "install"
+            return installing or self._activation["state"] == "running"
 
     def reading(self):
         with self._lock:
@@ -272,6 +378,7 @@ def make_server(app, port=0):
                 r"/api/logs/([0-9]{1,15})": lambda after: {"entries": log.entries(int(after))},
                 r"/api/account": app.account,
                 r"/api/activation": app.activation,
+                r"/api/update": app.installation,
                 r"/api/activation/reading": app.reading,
                 r"/api/firmware/([a-z0-9_-]+)": app.releases,
                 r"/api/firmware/([a-z0-9_-]+)/installed/([0-9.]+)": app.installed,
@@ -287,6 +394,9 @@ def make_server(app, port=0):
                 r"/api/account/use/(app|assistant)": app.use_account,
                 r"/api/activation/check": app.check_activation,
                 r"/api/activation/start": lambda: app.start_activation(self._body()),
+                r"/api/update/start": lambda: app.start_installation(self._body()),
+                r"/api/update/install": lambda: app.confirm_installation(self._body()),
+                r"/api/update/cancel": app.cancel_installation,
             })
 
         def _body(self):

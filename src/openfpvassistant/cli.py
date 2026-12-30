@@ -9,7 +9,7 @@ from dataclasses import asdict
 
 from . import account, activation, connected, firmware, signing, simulator, update, window
 from .activator import Activator, BlockReader
-from .device import NO_PACKAGE, DeviceError, listen_connected, read_connected, reopen_connected, use_connected
+from .device import NO_PACKAGE, DeviceError, listen_connected, read_connected, use_connected
 from .server import EXPECTED, App, make_server
 from .simulator import SimulatedGoggles, SimulatedServer
 
@@ -158,12 +158,7 @@ def run_real_update(folder):
         print("Going back to the old version may not be possible. The goggles restart during the installation.")
         return input("Type install to go on: ").strip() == "install"
 
-    def install(installer):
-        installer.install(package, info.serial, update_progress(), confirm)
-        return True
-
-    if use_connected(lambda transport: update.Installer(transport, reconnect=reopen_connected), install) is None:
-        raise DeviceError("the goggles are not connected anymore")
+    connected.install(package, info.serial, update_progress(), confirm)
     print("The goggles report that the update is done")
 
 
