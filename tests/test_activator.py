@@ -98,13 +98,13 @@ def test_refuses_other_goggles_than_confirmed():
     assert actions(pretend) == [] and server.received == []
 
 
-def test_an_unreadable_release_sends_nothing():
+def test_an_unreadable_release_is_sent_like_assistant_does():
     pretend, server = goggles(), SimulatedServer()
     answer = pretend._answer
     pretend._answer = lambda p: REFUSED if p.command == 0x4F else answer(p)
-    with pytest.raises(DeviceError, match="0xe0"):
-        activator(pretend, server).activate("12345")
-    assert actions(pretend) == [] and server.received == []
+    assert activator(pretend, server).activate("12345").activated
+    data = parse_qs(server.received[0][0].decode())["data"][0]
+    assert b"00.00.0000" in base64.b64decode(data)
 
 
 @pytest.mark.parametrize("pretend, message", [

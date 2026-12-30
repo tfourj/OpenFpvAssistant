@@ -99,16 +99,16 @@ class Activator(BlockReader):
             self._transport.write(reply.pack())
         return known
 
-    def activate(self, user_id, progress=lambda text: None, serial=None, keep=lambda reply: None):
+    def activate(self, user_id, progress=lambda text: None, serial=None, package=None, keep=lambda reply: None):
         """Activate the goggles. With a serial number, any other goggles are refused.
 
-        keep gets the server's reply before anything is written.
+        package is the installed release and is read when missing. keep gets the server's reply before anything is written.
         """
         activation.check_user_id(user_id)
         info = self.check()
         if serial is not None and info.serial != serial:
             raise DeviceError("these are not the goggles that were confirmed")
-        package = self.package(info.product)
+        package = package or self.package(info.product)
         info, now, packets = self.read_blocks(user_id, progress)
         if not packets:
             raise ActivationError(1)

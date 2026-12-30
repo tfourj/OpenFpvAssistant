@@ -10,6 +10,8 @@ from .transport import StuckError, TransportError, find_ports, reset_stuck
 
 PC = Address(0x0A, 1)
 ANY = Address(0x1F)
+# What Assistant uses when a device does not report its release.
+NO_PACKAGE = "00.00.0000"
 
 
 @dataclass(frozen=True)
@@ -146,8 +148,11 @@ class Device:
         return DeviceInfo(board, product, loader, firmware, activated, serial)
 
     def package(self, product):
-        """Read the installed release of a known product."""
-        return parse_package(self.request(ReadCommand.PACKAGE, MODULES[product].package)[1])
+        """Read the installed release of a known product, as patiently as Assistant does."""
+        try:
+            return parse_package(self.request(ReadCommand.PACKAGE, MODULES[product].package, 0.5, 20)[1])
+        except DeviceError:
+            return NO_PACKAGE
 
 
 class Listener(Device):

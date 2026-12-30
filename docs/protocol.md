@@ -73,6 +73,7 @@ version is that of module `2805`, not of the whole package.
 
 Installed release request: `04 00000000 FFFFFFFF` to `0x0F`:2. The reply has a length at 1, the remaining size at 5 and
 the release at 9, lowest part first, so `00 10 00 01` is 01.00.1600. This layout is from the code only.
+A new N3 did not answer it. Assistant then uses 00.00.0000, also in the activation request.
 
 Activation protocol request: `00` in mode 2. The reply's second byte is the protocol, 3 on the Goggles 3.
 

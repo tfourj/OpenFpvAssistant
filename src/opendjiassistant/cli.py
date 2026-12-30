@@ -9,7 +9,7 @@ from dataclasses import asdict
 from . import account, activation, firmware, signing
 from .activation_server import DJI, ActivationServer
 from .activator import Activator, BlockReader
-from .device import DeviceError, listen_connected, read_connected, use_connected
+from .device import NO_PACKAGE, DeviceError, listen_connected, read_connected, use_connected
 from .server import EXPECTED, App, make_server
 from .simulator import SimulatedGoggles, SimulatedServer
 
@@ -88,6 +88,8 @@ def run_real_activation(args):
     key = signing.read_activation_key(args.service)
     user_id, source = account.current_user_id(args.service)
 
+    print("Reading the goggles, this can take 10 seconds")
+
     def check(device):
         info = device.check()
         if not info.serial:
@@ -98,7 +100,8 @@ def run_real_activation(args):
     if found is None:
         raise DeviceError("no DJI device is connected")
     info, package = found
-    print(f"Product: {info.product}\nFirmware: {package}\nSerial number: ends in {info.serial[-4:]}")
+    release = package if package != NO_PACKAGE else f"not reported, DJI gets {package} like from Assistant"
+    print(f"Product: {info.product}\nFirmware: {release}\nSerial number: ends in {info.serial[-4:]}")
     print(f"Account: {'signed in here' if source == 'app' else 'from DJI Assistant 2'}\n")
     print("This sends the serial number, firmware version and your user ID to DJI and links")
     print("the goggles to that account. It probably cannot be undone.")
@@ -114,7 +117,7 @@ def run_real_activation(args):
         print(f"DJI accepted the request, its reply is kept in {saved} until the goggles are activated")
 
     def activate(device):
-        return device.activate(user_id, print, info.serial, keep)
+        return device.activate(user_id, print, info.serial, package, keep)
 
     if use_connected(lambda transport: Activator(transport, server), activate) is None:
         raise DeviceError("the goggles were disconnected, nothing was sent to DJI")
