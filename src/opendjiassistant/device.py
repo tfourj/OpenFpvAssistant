@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass
 
 from .duml import NEEDS_REPLY, Address, Decoder, Packet
-from .transport import TransportError, find_ports
+from .transport import StuckError, TransportError, find_ports, reset_stuck
 
 PC = Address(0x0A, 1)
 ANY = Address(0x1F)
@@ -124,13 +124,20 @@ class Device:
         return DeviceInfo(board, product, loader, firmware, activated, serial)
 
 
+def _open(port):
+    try:
+        return port.open()
+    except StuckError:
+        return reset_stuck(port).open()
+
+
 def read_connected():
     """Return the first connected device that answers, or None when nothing is connected."""
     ports = find_ports()
     errors = []
     for port in ports:
         try:
-            device = Device(port.open())
+            device = Device(_open(port))
         except TransportError as e:
             errors.append(f"{port.name}: {e}")
             continue

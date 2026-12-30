@@ -1,11 +1,15 @@
 """USB connections to a device: a bulk interface through libusb, or a USB serial port."""
 
 import contextlib
+import errno
+import time
 from dataclasses import dataclass
 
 VENDOR = 0x2CA3
 BAUD_RATE = 115200
 READ_SIZE = 16384
+NOT_RESPONDING = "the device is not responding, turn it on and reconnect the cable"
+RESET_WAIT = 8.0
 
 
 class TransportError(Exception):
@@ -40,6 +44,10 @@ class Port:
         return BulkTransport(self.handle) if self.kind == "usb" else SerialTransport(self.name)
 
 
+class StuckError(TransportError):
+    """The computer lists the device, but it answers nothing."""
+
+
 def find_ports():
     return _find_bulk() + _find_serial()
 
@@ -70,6 +78,36 @@ def _find_serial():
     return [Port("serial", p.device, p.pid, None) for p in found if not p.device.startswith("/dev/tty.")]
 
 
+def reset_stuck(port):
+    """Reset the USB link, as replugging the cable would, and return the port once it is back."""
+    import usb.core
+
+    try:
+        port.handle.reset()
+    except usb.core.USBError as e:
+        # The device can come back under a new address, which ends the old connection.
+        if e.errno not in (errno.ENODEV, errno.ENOENT):
+            raise TransportError(f"{NOT_RESPONDING} ({e})")
+    deadline = time.monotonic() + RESET_WAIT
+    while time.monotonic() < deadline:
+        time.sleep(0.5)
+        for found in _find_bulk():
+            if found.product == port.product and _answers(found.handle):
+                return found
+    raise TransportError(NOT_RESPONDING)
+
+
+def _answers(device):
+    import usb.core
+
+    try:
+        device.ctrl_transfer(0x80, 0, 0, 0, 2, timeout=1000)
+    except usb.core.USBError as e:
+        if e.errno in (errno.EIO, errno.ETIMEDOUT):
+            return False
+    return True
+
+
 class BulkTransport:
     def __init__(self, device):
         import usb.core
@@ -78,6 +116,8 @@ class BulkTransport:
         self._usb = usb
         self._device = device
         self._endpoints = ENDPOINTS.get(device.idProduct, DEFAULT_ENDPOINTS)
+        if not _answers(device):
+            raise StuckError(NOT_RESPONDING)
         try:
             # The active configuration is kept, since changing it would reset the other interfaces.
             configuration = device.get_active_configuration()

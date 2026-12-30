@@ -44,7 +44,8 @@ opendjiassistant compare 01.00.1600 01.00.1700
 opendjiassistant download 01.00.1700
 ```
 
-Close DJI Assistant 2 before connecting a device, since only one app can use the USB interface. Downloads go to
+Close DJI Assistant 2 before connecting a device, since only one app can use the USB interface. If the device answers
+nothing, the app resets its USB link once. Downloads go to
 `~/Downloads`, and a module is kept only when its size and MD5 match DJI's config.
 
 ## Test
