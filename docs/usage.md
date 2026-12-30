@@ -43,7 +43,7 @@ failed installation can leave the device unusable.
 
 ## Files from DJI Assistant 2
 
-Firmware, sign in and activation need two files from the macOS version of DJI Assistant 2, version 2.1.43.0, also on
+Firmware, sign in and activation need two files from DJI Assistant 2 (Consumer Drones Series) 2.1.43.0 for macOS, also on
 Windows and Linux. If it is not in Applications, the app window asks for them. It can take them out of the installer on
 DJI's server or a `.pkg` you already have, and keeps only those two. To use a copy from somewhere else, point to
 `DJIService`, with `libDJIGlsService.dylib` in the same folder.

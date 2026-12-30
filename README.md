@@ -4,7 +4,8 @@
 
 # OpenFpvAssistant
 
-An open source alternative to DJI's Assistant app, DJI Assistant 2, for FPV goggles.
+An open source alternative to [DJI Assistant 2 (Consumer Drones Series)](https://www.dji.com/downloads/softwares/dji-assistant-2-consumer-drones-series)
+for FPV goggles and air units. It does not replace the older FPV Series app.
 
 | Start page | Device and firmware | Activation |
 |:---:|:---:|:---:|
@@ -55,8 +56,8 @@ the system warns on the first start.
 | Windows | `windows-x64.zip` | Extract it and start `OpenFpvAssistant.exe`. If Windows warns, choose **More info > Run anyway** |
 | Linux | `linux-x64.tar.gz` | Extract it and start `OpenFpvAssistant` in the folder |
 
-On the first start, the app may ask for two files from DJI Assistant 2. Choose **Get from DJI** to download them from
-DJI's server.
+On the first start, the app may ask for two files from DJI Assistant 2 (Consumer Drones Series). Choose **Get from DJI** to
+download them from DJI's server.
 
 ## Use
 

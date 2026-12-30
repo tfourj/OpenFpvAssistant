@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "openfpvassistant"
 dynamic = ["version"]
-description = "Open source alternative to DJI Assistant 2 for FPV goggles"
+description = "Open source alternative to DJI Assistant 2 (Consumer Drones Series) for FPV goggles and air units"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
