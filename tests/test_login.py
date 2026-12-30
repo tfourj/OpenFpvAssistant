@@ -4,7 +4,7 @@ import urllib.parse
 
 import pytest
 
-from openfpvassistant import account, cli, login, signing
+from openfpvassistant import account, cli, login, outgoing, signing
 from openfpvassistant.account import AccountError
 from openfpvassistant.login import LoginError
 
@@ -77,6 +77,36 @@ def test_keeps_the_device_id(dji):
         account.sign_out()
     assert seen[0][1]["DeviceId-Mc"] == seen[1][1]["DeviceId-Mc"]
     assert seen[0][1]["InvokeId-Mc"] != seen[1][1]["InvokeId-Mc"]
+
+
+def test_new_device_id_for_each_sign_in(dji, account_file):
+    account_file.parent.mkdir()
+    account_file.write_text('{"device_id": "old"}')
+    outgoing.choose(outgoing.DEFAULTS | {"new_device_id": True})
+    seen = dji()
+    for _ in range(2):
+        account.sign_in("a@example.com", "x")
+        assert "device_id" not in json.loads(account_file.read_text())
+    assert len({"old", *(headers["DeviceId-Mc"] for _, headers in seen)}) == 3
+
+
+def test_new_device_id_stays_the_same_during_a_captcha(monkeypatch):
+    outgoing.choose(outgoing.DEFAULTS | {"new_device_id": True})
+    monkeypatch.setattr(login, "read_login_key", lambda service=None: KEY)
+    used = []
+
+    def sign_in(name, password, device_id, key, solved):
+        used.append(device_id)
+        if not solved:
+            raise login.CaptchaNeeded(SITE_KEY)
+        return "123"
+
+    monkeypatch.setattr(login, "sign_in", sign_in)
+    for _ in range(2):
+        with pytest.raises(login.CaptchaNeeded):
+            account.sign_in("a@example.com", "x")
+        account.sign_in("a@example.com", "x", solved="solved")
+    assert used[0] == used[1] != used[2] == used[3]
 
 
 def test_chinese_phone_numbers(dji):

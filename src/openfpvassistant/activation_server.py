@@ -28,8 +28,9 @@ class ActivationServer:
         log.add("web", f"POST {self._url}, {len(body)} bytes")
         request = urllib.request.Request(self._url, data=body, headers=headers, method="POST")
         try:
-            # Without the system's proxy or redirects, the request cannot end up anywhere else.
-            with outgoing.open_request(request, TIMEOUT, redirects=False, system_proxy=False) as response:
+            # Without redirects or a proxy the user did not choose here, the request cannot end up anywhere else.
+            options = {"redirects": False, "system_proxy": False, "chosen_proxy": self.is_dji}
+            with outgoing.open_request(request, TIMEOUT, **options) as response:
                 raw = response.read(MAX_REPLY + 1)
         except urllib.error.HTTPError as e:
             e.close()

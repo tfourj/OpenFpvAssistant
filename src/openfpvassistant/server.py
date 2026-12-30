@@ -19,18 +19,18 @@ from importlib import resources
 
 from . import __version__, about, account, activation, assistant, connected, firmware, known, log, login
 from . import releases as app_releases
-from . import signing, simulator, udev, update, windriver, zadig
+from . import outgoing, signing, simulator, udev, update, windriver, zadig
 from .activator import Activator, BlockReader
 from .cache import Cache, files_size
 from .device import MODULES, NO_PACKAGE, Device, DeviceError, use_connected
-from .settings import Settings
+from .settings import CHECKS, Settings
 from .simulator import SimulatedServer
 from .transport import TransportError, list_connected, usb_access
 
 EXPECTED = (
     firmware.FirmwareError, signing.SigningError, account.AccountError, login.LoginError,
     DeviceError, TransportError, update.UpdateError, assistant.AssistantError,
-    app_releases.ReleaseError, zadig.ZadigError, udev.AccessError, OSError,
+    app_releases.ReleaseError, zadig.ZadigError, udev.AccessError, outgoing.RequestError, OSError,
 )
 DEMO_PORTS = [{"name": "demo", "kind": "usb", "product": 0x1020}]
 MAX_BODY = 16 * 1024
@@ -60,6 +60,7 @@ class App:
         self._cache = Cache(cache_folder)
         self._settings = Settings(settings_file, app_releases.is_beta(f"v{__version__}"))
         windriver.choose(self._settings.get()["driver"])
+        outgoing.choose(self._settings.get())
         self._usb = threading.Lock()
         self._zadig = threading.Lock()
         self._allowing = threading.Lock()
@@ -333,8 +334,18 @@ class App:
 
     def set_option(self, name, value):
         self._settings.set(name, value == "on")
+        outgoing.choose(self._settings.get())
         if name == "choose" and value == "off":
             self._port = None
+        return self.settings()
+
+    def set_request(self, name, values):
+        """Save the user agent or proxy for all web requests. An empty one removes the choice."""
+        value = values.get("value")
+        if not isinstance(value, str):
+            raise outgoing.RequestError("the request is not valid")
+        self._settings.set(name, CHECKS[name](value))
+        outgoing.choose(self._settings.get())
         return self.settings()
 
     def choose_driver(self, name):
@@ -729,7 +740,8 @@ def make_server(app, port=0):
                 r"/api/firmware/([a-z0-9_-]+)/remove/([0-9.]+)": app.remove_download,
                 r"/api/device/choose": lambda: app.choose_device(self._body()),
                 r"/api/device/access/allow": app.allow_usb,
-                r"/api/settings/(find|choose|updates|beta)/(on|off)": app.set_option,
+                r"/api/settings/(find|choose|updates|beta|new_device_id)/(on|off)": app.set_option,
+                r"/api/settings/(user_agent|proxy)": lambda name: app.set_request(name, self._body()),
                 r"/api/settings/driver/(auto|winusb|dji)": app.choose_driver,
                 r"/api/zadig/check": app.check_zadig,
                 r"/api/zadig/download": app.download_zadig,
