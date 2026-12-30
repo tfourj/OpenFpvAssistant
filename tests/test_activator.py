@@ -3,6 +3,7 @@ import json
 import os
 import socket
 import stat
+import time
 from urllib.parse import parse_qs
 
 import pytest
@@ -12,6 +13,7 @@ from openfpvassistant.activation import ActivationError
 from openfpvassistant.activation_server import DJI, ActivationServer
 from openfpvassistant.activator import Activator, BlockReader
 from openfpvassistant.device import DeviceError
+from openfpvassistant.duml import Decoder
 from openfpvassistant.simulator import ACTIVATION, REFUSED, SimulatedGoggles, SimulatedServer
 
 
@@ -254,3 +256,23 @@ def test_real_command_without_goggles(real, monkeypatch, capsys):
     monkeypatch.setattr(connected, "use_connected", lambda kind, action: None)
     assert cli.main(["activate"]) == 1
     assert "no DJI device is connected" in capsys.readouterr().err
+
+
+def test_blocks_can_arrive_late():
+    pretend, server = goggles(), SimulatedServer()
+    read, held = pretend.read, []
+    late = time.monotonic() + 0.3
+
+    def slow_read(timeout):
+        """Hold back the blocks, as the N3 does."""
+        packets = Decoder().feed(read(timeout))
+        held.extend(p for p in packets if p.payload[:1] == b"\x36")
+        now = [p for p in packets if p.payload[:1] != b"\x36"]
+        if time.monotonic() > late:
+            now += held
+            held.clear()
+        return b"".join(p.pack() for p in now)
+
+    pretend.read = slow_read
+    assert Activator(pretend, server, 2.0, 0.05).activate("1234567890").activated
+    assert len(server.received) == 1

@@ -100,7 +100,8 @@ byte is the action.
 
 1. The goggles push an activation request (`0x33`).
 2. Assistant answers with the account's user ID (`0x35`). Without a login it stays silent.
-3. The goggles push one 154-byte block per module (`0x36`). Byte 38 tells the modules apart.
+3. The goggles push one 154-byte block per module (`0x36`). Byte 38 tells the modules apart. The N3 takes just over a
+   second, and Assistant sets no short limit.
 4. Assistant posts the blocks to DJI.
 5. Each block in DJI's reply is written to the goggles as is. DJI's server makes these, so activation can't work
    offline.

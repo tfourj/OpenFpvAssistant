@@ -26,7 +26,7 @@ PLATFORM_PC = 3
 PRODUCT_TYPES = {"zv300": (135, 156, "zv300_gl")}
 
 STEPS = {
-    1: "the goggles sent no activation blocks",
+    1: "the goggles sent no activation blocks, so nothing was sent to DJI",
     2: "the server did not accept the request",
     3: "the server's reply could not be read",
     4: "the activation data in the server's reply could not be read",

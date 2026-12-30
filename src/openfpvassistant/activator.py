@@ -16,7 +16,7 @@ COMMAND = (0x00, 0x32, NEEDS_REPLY | 2)
 class BlockReader(Device):
     """Sends the goggles one user ID and reads the blocks they answer with. It cannot write blocks back."""
 
-    def __init__(self, transport, wait=5.0, quiet=3.0):
+    def __init__(self, transport, wait=15.0, quiet=3.0):
         super().__init__(transport)
         self._wait_time = wait
         self._quiet_time = quiet
@@ -73,12 +73,16 @@ class BlockReader(Device):
         now = int(time.time())
         message = activation.build_user_info(self._request, user_id, now)
         self._exchange(*COMMAND, message, MODULES[info.product].activation, timeout=3.0, tries=1)
-        self._listen(self._quiet_time, lambda: False)
+        progress("Waiting for the goggles to answer")
+        # The N3 needs more than a second. Other modules can follow the first block.
+        self._listen(self._wait_time, lambda: self._blocks)
+        if self._blocks:
+            self._listen(self._quiet_time, lambda: False)
         return info, now, dict(sorted(self._blocks.items()))
 
 
 class Activator(BlockReader):
-    def __init__(self, transport, server, wait=5.0, quiet=1.0):
+    def __init__(self, transport, server, wait=15.0, quiet=3.0):
         # Pretend goggles must never reach DJI, and real ones must never get blocks from a pretend server.
         if type(transport) is SimulatedGoggles:
             allowed = type(server) is SimulatedServer or type(server) is ActivationServer and not server.is_dji
