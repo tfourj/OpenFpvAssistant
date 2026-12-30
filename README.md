@@ -12,7 +12,8 @@ An open source replacement for DJI Assistant 2, starting with the DJI Goggles 3.
 
 The app only sends the three read requests in `device.py` to a real device, except for two commands. `activate --blocks`
 sends goggles your DJI user ID once, shows what they answer and stops. `activate` also sends the goggles' serial number,
-firmware version and your user ID to DJI and writes DJI's reply to the goggles, after you type `activate`.
+firmware version and your user ID to DJI and writes DJI's reply to the goggles, after you type `activate`. **Start
+Activation** in the app window does the same.
 
 ## Install
 
