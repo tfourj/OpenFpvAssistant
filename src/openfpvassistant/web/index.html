@@ -18,6 +18,8 @@
     --accent: #00d5ff;
     --on-accent: #00212b;
     --bad: #ff9b87;
+    --danger: #ff6b6b;
+    --folder: #f3c14b;
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
@@ -37,7 +39,7 @@
   .bar .tools { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
   .menu > div {
     position: absolute; right: 0; top: calc(100% + 6px); z-index: 1; padding: 6px; white-space: nowrap;
-    background: var(--panel); border: 1px solid var(--line); border-radius: 4px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
   }
   .menu > div button { display: block; width: 100%; padding-left: 30px; text-align: left; position: relative; }
   .menu [aria-pressed="true"]::before { content: "✓"; position: absolute; left: 10px; color: var(--accent); }
@@ -51,29 +53,46 @@
   .cards + .head { margin-top: 32px; }
   .card {
     display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 230px; padding: 24px;
-    background: var(--panel); border: 1px solid var(--line); border-radius: 3px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
   }
+  .card:hover:not(:disabled) { background: #252a2f; }
   .card svg { width: 92px; height: 92px; margin-bottom: 14px; border-radius: 20px; background: var(--tile); }
   .card.away svg { background: #363c43; }
   .card small { font-size: 13px; color: var(--muted); }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 24px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
   .panel + .panel { margin-top: 20px; }
   dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; margin: 0; }
   dt { color: var(--muted); font-size: 13px; }
   dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   button {
     font: inherit; color: var(--text); background: var(--button); border: 1px solid var(--edge);
-    border-radius: 4px; padding: 6px 14px; cursor: pointer;
+    border-radius: 7px; padding: 6px 14px; cursor: pointer;
+    transition: background-color .12s, border-color .12s, color .12s;
   }
-  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:hover:not(:disabled) { border-color: var(--accent); background: #32373e; }
+  button:has(> .icon) { display: inline-flex; align-items: center; gap: 8px; }
+  .icon {
+    flex: none; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2;
+    stroke-linecap: round; stroke-linejoin: round;
+  }
+  #back { padding: 9px 11px; }
+  button.get .icon { color: var(--accent); }
+  button.show .icon { color: var(--folder); }
+  button.show:hover:not(:disabled) { border-color: var(--folder); }
+  button.quiet { background: transparent; border-color: transparent; color: var(--muted); }
+  button.quiet:hover:not(:disabled) { background: var(--button); border-color: transparent; color: var(--text); }
+  button.danger { background: rgb(255 107 107 / .1); border-color: rgb(255 107 107 / .45); color: var(--danger); }
+  button.danger:hover:not(:disabled) { background: rgb(255 107 107 / .2); border-color: var(--danger); }
+  button.danger.asking, button.danger.asking:hover:not(:disabled) { background: var(--danger); color: #2b0707; }
   button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button:disabled { opacity: .5; cursor: default; }
   button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  button.main:hover:not(:disabled) { background: #5ce4ff; }
   button.plain { background: transparent; border-color: transparent; }
-  button.plain:hover:not(:disabled) { color: var(--accent); border-color: transparent; }
+  button.plain:hover:not(:disabled) { color: var(--accent); border-color: transparent; background: var(--button); }
   dialog {
     width: min(480px, calc(100vw - 32px)); padding: 48px 44px 44px; color: var(--text);
-    background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
   }
   dialog::backdrop { background: rgb(16 18 20 / .75); }
   dialog h2 { font-size: 17px; font-weight: 600; color: var(--text); text-align: center; text-transform: none; }
@@ -91,7 +110,7 @@
   .steps button + button { margin-top: -8px; }
   .panel dl + button { margin-top: 20px; }
   button.link { padding: 0; border: 0; background: none; color: var(--accent); font-size: 13px; }
-  button.link:hover { text-decoration: underline; }
+  button.link:hover:not(:disabled) { background: none; text-decoration: underline; }
   #sign-in iframe {
     display: block; width: calc(100% + 40px); height: 540px; margin: 16px -20px 0; border: 0; color-scheme: light;
   }
@@ -107,9 +126,9 @@
   li:first-child { border-top: 0; padding-top: 0; }
   li:last-child { padding-bottom: 0; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
-  .row .grow { flex: 1 1 200px; }
+  .row .grow { flex: 1 0 auto; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  .version { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .version { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .muted { color: var(--muted); }
   .pill {
     padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600;
@@ -120,6 +139,13 @@
   .notes { margin: 6px 0 0; white-space: pre-line; color: var(--muted); max-width: 65ch; }
   .error { color: var(--bad); margin: 0; overflow-wrap: anywhere; }
   progress { width: 100%; height: 8px; accent-color: var(--accent); }
+  table { margin-top: 12px; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  caption { padding-bottom: 4px; text-align: left; }
+  th, td { padding: 4px 24px 4px 0; text-align: left; }
+  th { color: var(--muted); font-weight: 400; }
+  tr.same { color: var(--muted); }
+  tr:is(.changed, .added) td:nth-child(2) { color: var(--accent); }
+  tr.removed td:nth-child(2) { color: var(--danger); }
   .empty { margin: 0; color: var(--muted); }
   #job, #logs { margin-bottom: 20px; }
   #entries {
@@ -142,7 +168,7 @@
 <div class="bar"><div>
   <div class="brand"><b>OpenFpv</b>Assistant</div>
   <div class="tools">
-    <button id="show-logs" aria-expanded="false" aria-controls="logs">Logs</button>
+    <button id="show-logs" data-icon="logs" aria-expanded="false" aria-controls="logs">Logs</button>
     <div class="menu">
       <button id="account" hidden></button>
       <div id="account-menu" hidden></div>
@@ -163,7 +189,7 @@
   <div id="home">
     <div class="head">
       <h1>Connected devices</h1>
-      <button id="refresh" class="end">Refresh</button>
+      <button id="refresh" class="end" data-icon="refresh">Refresh</button>
     </div>
     <div id="devices" class="cards" aria-live="polite"></div>
     <div class="head"><h2>Firmware browser</h2></div>
@@ -171,7 +197,7 @@
   </div>
   <div id="product" hidden>
     <div class="head">
-      <button id="back" aria-label="Back">←</button>
+      <button id="back" aria-label="Back" data-icon="back"></button>
       <h1 id="name" class="name"></h1>
       <button id="get-firmware" class="link end">Download firmware files</button>
     </div>
@@ -244,6 +270,32 @@ async function api(path, method = "GET", values) {
 
 const megabytes = bytes => (bytes / 1e6).toFixed(1) + " MB";
 const problem = error => make("p", { className: "error", textContent: error.message });
+
+// Drawn for this project on a 24 by 24 grid.
+const icons = {
+  back: "M19 12H5M11 6l-6 6 6 6",
+  logs: "M5 6h14M5 12h14M5 18h9",
+  refresh: "M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6",
+  changes: "M7 20V5M3 9l4-4 4 4M17 4v15M13 15l4 4 4-4",
+  download: "M12 4v11M7 10l5 5 5-5M5 20h14",
+  install: "M12 3v10M8 9l4 4 4-4M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5",
+  folder: "M3 7a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z",
+  remove: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5",
+};
+
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const path = document.createElementNS(svg.namespaceURI, "path");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  path.setAttribute("d", icons[name]);
+  svg.append(path);
+  return svg;
+}
+
+const iconButton = (name, text, className = "") =>
+  make("button", { className }, icon(name), make("span", { textContent: text }));
 
 function card(id, state, open) {
   const button = make("button", { className: "card" },
@@ -594,7 +646,9 @@ function releaseRow(id, release, older, latest, device) {
     make("span", { className: "pills" }),
     make("span", { className: "muted grow" }));
   if (older) {
-    const button = make("button", { textContent: `Changes since ${older.version}` });
+    const button = iconButton("changes", "Changes", "quiet");
+    button.title = `Changes since ${older.version}`;
+    button.setAttribute("aria-label", `Changes from ${older.version} to ${release.version}`);
     button.onclick = () => showChanges(id, button, details, older.version, release.version);
     row.append(button);
   }
@@ -609,14 +663,15 @@ function releaseRow(id, release, older, latest, device) {
     actions.replaceChildren(...device ? [installButton(release)] : fileButtons(id, release, details));
   };
   item.showSaved();
-  if (release.notes) item.append(make("p", { className: "notes", textContent: release.notes }));
+  const notes = release.notes.replace(/^•\s*/gm, "• ");
+  if (notes) item.append(make("p", { className: "notes", textContent: notes }));
   item.append(details);
   return item;
 }
 
 function installButton(release) {
   const text = saved[release.version] ? "Install" : "Download & Install";
-  const button = make("button", { textContent: text });
+  const button = iconButton("install", text, "get");
   button.setAttribute("aria-label", `${text} ${release.version}`);
   button.onclick = () => openUpdate(shown, release.version);
   return button;
@@ -625,8 +680,8 @@ function installButton(release) {
 /** The buttons for the files of a version. An incomplete one can be continued or removed. */
 function fileButtons(id, release, details) {
   const version = release.version;
-  const add = (text, action) => {
-    const button = make("button", { textContent: text });
+  const add = (name, text, className, action) => {
+    const button = iconButton(name, text, className);
     button.setAttribute("aria-label", `${text} ${version}`);
     button.onclick = async () => {
       details.replaceChildren();
@@ -636,27 +691,33 @@ function fileButtons(id, release, details) {
   };
   const post = path => api(`firmware/${id}/${path}/${version}`, "POST");
   // These change the files, so they wait for a running download.
-  const change = (text, action) => {
-    const button = add(text, action);
+  const change = (...values) => {
+    const button = add(...values);
     button.dataset.download = "";
     button.disabled = downloading;
     return button;
   };
-  const remove = change("Remove", async button => {
-    const ask = text => { button.textContent = text; button.setAttribute("aria-label", `${text} ${version}`); };
-    if (button.textContent === "Remove") {
-      ask("Confirm remove");
-      setTimeout(() => ask("Remove"), 4000);
+  const remove = change("remove", "Remove", "danger", async button => {
+    const ask = asking => {
+      const text = asking ? "Confirm remove" : "Remove";
+      button.classList.toggle("asking", asking);
+      button.querySelector("span").textContent = text;
+      button.setAttribute("aria-label", `${text} ${version}`);
+    };
+    if (!button.classList.contains("asking")) {
+      ask(true);
+      setTimeout(() => ask(false), 4000);
       return;
     }
     await post("remove");
     showJob(await api("job"));
     await refreshSaved();
   });
-  if (!(version in saved)) return [change("Download", async () => showJob(await post("download")))];
-  if (!saved[version]) return [change("Continue download", async () => showJob(await post("download"))), remove];
-  return [add(showLabel, () => post("show")),
-    change("Re-download", async () => showJob(await post("download-again"))), remove];
+  const download = async () => showJob(await post("download"));
+  if (!(version in saved)) return [change("download", "Download", "get", download)];
+  if (!saved[version]) return [change("download", "Continue download", "get", download), remove];
+  return [add("folder", showLabel, "show", () => post("show")),
+    change("refresh", "Re-download", "get", async () => showJob(await post("download-again"))), remove];
 }
 
 async function refreshSaved() {
@@ -674,8 +735,12 @@ async function showChanges(id, button, target, from, to) {
   button.disabled = true;
   try {
     const { modules } = await api(`firmware/${id}/changes/${from}/${to}`);
-    const lines = modules.map(m => `${m.id}: ${m.state}, ${m.version}, ${megabytes(m.size)}`);
-    target.replaceChildren(make("p", { className: "notes", textContent: lines.join("\n") }));
+    const rows = modules.map(m => make("tr", { className: m.state },
+      ...[m.id, m.state, m.version, megabytes(m.size)].map(textContent => make("td", { textContent }))));
+    const names = ["Module", "Change", "Version", "Size"].map(textContent => make("th", { textContent, scope: "col" }));
+    const caption = make("caption", { textContent: `Changes since ${from}` });
+    const head = make("thead", {}, make("tr", {}, ...names));
+    target.replaceChildren(make("table", {}, caption, head, make("tbody", {}, ...rows)));
   } catch (error) {
     target.replaceChildren(problem(error));
   }
@@ -869,6 +934,7 @@ $("clear-logs").onclick = async () => {
     $("entries").replaceChildren();
   } catch { /* Nothing was cleared. */ }
 };
+document.querySelectorAll("[data-icon]").forEach(button => button.prepend(icon(button.dataset.icon)));
 $("refresh").onclick = loadDevice;
 $("back").onclick = goBack;
 $("get-firmware").onclick = () => openProduct(product, null, shown);
