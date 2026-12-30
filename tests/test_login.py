@@ -70,7 +70,9 @@ def test_chinese_phone_numbers(dji):
     assert seen[0][0]["areaCode"] == ["86"]
 
 
-@pytest.mark.parametrize("code, message", [(515, "wrong email"), (604, "captcha"), (521, "locked"), (999, "code 999")])
+@pytest.mark.parametrize("code, message", [
+    (515, "wrong email"), (604, "captcha"), (605, "captcha"), (521, "locked"), (999, "code 999"),
+])
 def test_refusals(dji, code, message):
     dji(json.dumps({"code": code, "data": None}).encode())
     with pytest.raises(LoginError, match=message):

@@ -11,7 +11,7 @@ trademarks of their owner and are used here only to say what the app works with.
 |---|---|
 | List, compare and download firmware | Works |
 | Show product, firmware module, serial number and activation status | Works |
-| Sign in to a DJI account | Built from the code, not tried with DJI yet |
+| Sign in to a DJI account | Not working yet, DJI asked for a captcha. Use DJI Assistant 2's account instead |
 | Activate goggles | [Traced from the code](docs/protocol.md#activation), not tried with DJI yet |
 | Install an update | Not included, [traced in part](docs/protocol.md#update) |
 

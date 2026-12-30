@@ -39,6 +39,7 @@ REFUSALS = {
     524: CAPTCHA,
     526: CAPTCHA,
     604: CAPTCHA,
+    605: CAPTCHA,
 }
 
 

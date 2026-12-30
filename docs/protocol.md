@@ -220,9 +220,9 @@ settings. Later starts renew the token with `/apis/apprest/v1/token`.
 | 515 | Wrong account or password |
 | 521, 523 | Account locked |
 | 524, 526 | Wrong captcha |
-| 604 | Captcha needed |
+| 604, 605 | Captcha needed |
 
-DJI's server decides when a captcha is needed. This app cannot show one.
+DJI's server decides when a captcha is needed. This app cannot show one. Its first real sign in, on 2026-12-30, got 605.
 
 Activation itself only sends the user ID, not the token.
 
