@@ -1,4 +1,3 @@
-import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -8,40 +7,6 @@ from opendjiassistant.activation import ActivationError
 from opendjiassistant.activation_server import ActivationServer
 from opendjiassistant.activator import Activator
 from opendjiassistant.simulator import SERVER_KEY, SimulatedGoggles, SimulatedServer
-
-
-@pytest.fixture
-def serve():
-    servers = []
-
-    def start(answer):
-        """Run a server whose answer(body, headers) returns status, headers and body."""
-        requests = []
-
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *args):
-                pass
-
-            def do_POST(self):
-                body = self.rfile.read(int(self.headers["Content-Length"]))
-                requests.append((self.path, body))
-                status, headers, reply = answer(body, self.headers)
-                self.send_response(status)
-                for name, value in headers.items():
-                    self.send_header(name, value)
-                self.send_header("Content-Length", str(len(reply)))
-                self.end_headers()
-                self.wfile.write(reply)
-
-        server = HTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
-        servers.append(server)
-        return f"http://127.0.0.1:{server.server_address[1]}", requests
-
-    yield start
-    for server in servers:
-        server.shutdown()
-        server.server_close()
 
 
 def test_activates_through_a_local_server(serve, monkeypatch):

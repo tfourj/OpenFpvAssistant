@@ -193,10 +193,32 @@ server could still refuse it.
 
 ### Login
 
-Assistant uses its own form, not a DJI web page. It posts `userName`, `password`, `areaCode` and, when asked,
-`captchaTicket` to `https://account-api.dji.com/apis/apprest/v1/user_login` with signed headers. Code 604 asks for a
-captcha. The reply has `token` and `user_id`, which Assistant stores encrypted in its settings. Later starts renew the
-token with `/apis/apprest/v1/token`.
+From the code only. Assistant uses its own form, not a DJI web page. It posts `userName`, `password`, `areaCode` and,
+when asked, `captchaTicket` to `https://account-api.dji.com/apis/apprest/v1/user_login`. The password is sent as typed,
+over HTTPS. `areaCode` is `86` for Chinese phone numbers and empty for email addresses.
+
+| Header | Value |
+|---|---|
+| `AppId-Mc` | `DjiAssistantConsumer` |
+| `ClientName-Mc` | `mac-`, macOS version, `-2.1.43.0` |
+| `DeviceId-Mc` | A random UUID Assistant keeps |
+| `InvokeId-Mc` | A new UUID for each request |
+| `Timestamp-Mc` | Unix time in milliseconds |
+| `Sign-Mc` | Base64 HMAC-SHA1 of the names and values above in this order, with no separators |
+
+The reply is JSON. `code` 0 comes with `token` and `user_id` in `data`, which Assistant stores encrypted in its
+settings. Later starts renew the token with `/apis/apprest/v1/token`.
+
+| Code | Meaning in Assistant's form |
+|---|---|
+| 305 | Wrong password |
+| 502 | Wrong email address |
+| 515 | Wrong account or password |
+| 521, 523 | Account locked |
+| 524, 526 | Wrong captcha |
+| 604 | Captcha needed |
+
+DJI's server decides when a captcha is needed. This app cannot show one.
 
 Activation itself only sends the user ID, not the token.
 

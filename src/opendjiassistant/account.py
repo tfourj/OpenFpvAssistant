@@ -1,10 +1,14 @@
-"""Reads the DJI user ID from Assistant's settings on this Mac. The login token and email are not used."""
+"""Keeps the DJI user ID from a sign in here, or reads it from Assistant's settings on this Mac."""
 
+import contextlib
+import json
 import os
 import plistlib
 import struct
+import sys
+import uuid
 
-from . import signing
+from . import login, signing
 from .activation import check_user_id
 from .aes import decrypt
 
@@ -14,6 +18,70 @@ LOAD_PROFILE = b"__ZN8DJILogin17load_user_profileEv"
 
 class AccountError(Exception):
     pass
+
+
+def account_file():
+    if sys.platform == "darwin":
+        folder = "~/Library/Application Support"
+    elif sys.platform == "win32":
+        folder = os.environ.get("APPDATA") or "~"
+    else:
+        folder = os.environ.get("XDG_CONFIG_HOME") or "~/.config"
+    return os.path.join(os.path.expanduser(folder), "OpenDjiAssistant", "account.json")
+
+
+def _load():
+    try:
+        with open(account_file(), encoding="utf-8") as f:
+            values = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return values if isinstance(values, dict) else {}
+
+
+def _save(values):
+    path = account_file()
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    draft = f"{path}.{uuid.uuid4().hex}"
+    try:
+        # Only this computer's user can read the file.
+        with open(os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
+            json.dump(values, f)
+        os.replace(draft, path)
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(draft)
+
+
+def sign_in(name, password, service=None):
+    """Sign in to DJI and save the user ID, never the password, email or login token."""
+    key = login.read_login_key(service)
+    # DJI expects the same device ID each time, so a random one is kept.
+    device_id = _load().get("device_id")
+    if not isinstance(device_id, str) or not device_id:
+        device_id = str(uuid.uuid4())
+        _save({"device_id": device_id})
+    _save({"device_id": device_id, "user_id": login.sign_in(name, password, device_id, key)})
+
+
+def sign_out():
+    values = _load()
+    if values.pop("user_id", None) is not None:
+        _save(values)
+
+
+def saved_user_id():
+    try:
+        return check_user_id(_load()["user_id"])
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+
+
+def current_user_id(service=None):
+    """Return (user ID, source), where a sign in here comes before Assistant's."""
+    if user_id := saved_user_id():
+        return user_id, "app"
+    return read_user_id(service), "assistant"
 
 
 def decrypt_setting(key, text):
@@ -28,16 +96,17 @@ def decrypt_setting(key, text):
 
 
 def read_user_id(service=None, settings=None):
+    """Read it from Assistant's settings. The login token and email there are not used."""
     try:
         with open(os.path.expanduser(settings or SETTINGS), "rb") as f:
             values = plistlib.load(f)
     except FileNotFoundError:
-        raise AccountError("no DJI account found, sign in to DJI Assistant 2 first")
+        raise AccountError("no DJI account found, sign in first")
     except (OSError, ValueError) as e:
         raise AccountError(f"cannot read Assistant's settings: {e}")
     stored = values.get("user_id")
     if not values.get("login_status") or not isinstance(stored, str) or not stored:
-        raise AccountError("not signed in, sign in to DJI Assistant 2 first")
+        raise AccountError("not signed in, sign in first")
     # The function builds the key for the token first and the one for the user ID second.
     strings = signing.read_strings(signing.service_path(service), LOAD_PROFILE)
     if len(strings) != 2 or not all(signing.SECRET.fullmatch(s) for s in strings):
