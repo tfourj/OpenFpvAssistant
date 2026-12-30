@@ -38,7 +38,7 @@ def test_reads_the_connected_interfaces(registry):
 
 
 @pytest.mark.parametrize("driver, state", [
-    (None, "missing"), ("libusb0_device", "missing"), ("WinUSB", "ready"), ("WINUSB", "ready"), ("libusbK", "ready"),
+    (None, "missing"), ("libusb0", "missing"), ("libusb0_device", "missing"), ("WinUSB", "ready"), ("WINUSB", "ready"), ("libusbK", "ready"),
 ])
 def test_status(registry, driver, state):
     registry["MI_04"] = driver

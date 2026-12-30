@@ -4,8 +4,8 @@ import re
 import sys
 
 ENUM = r"SYSTEM\CurrentControlSet\Enum"
-# The ones libusb can work with.
-USABLE = {"winusb", "libusbk", "libusb0"}
+# DJI Assistant 2 brings libusb0, which libusb cannot open without another library.
+USABLE = {"winusb", "libusbk"}
 
 
 def is_needed():
