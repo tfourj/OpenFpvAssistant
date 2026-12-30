@@ -48,6 +48,10 @@ POLLED = (
 )
 
 
+# Chooses WinUSB for a device.
+ZADIG = "https://zadig.akeo.ie/"
+
+
 class Stopped(Exception):
     """The user cancelled a download."""
 
@@ -322,6 +326,10 @@ class App:
         self._settings.set("driver", name)
         windriver.choose(name)
         return self.usb_access()
+
+    def open_zadig(self):
+        _open_outside(ZADIG)
+        return {}
 
     def skip_release(self, tag):
         app_releases.page(tag)
@@ -688,6 +696,7 @@ def make_server(app, port=0):
                 r"/api/device/choose": lambda: app.choose_device(self._body()),
                 r"/api/settings/(find|choose|updates|beta)/(on|off)": app.set_option,
                 r"/api/settings/driver/(auto|winusb|dji)": app.choose_driver,
+                r"/api/driver/zadig": app.open_zadig,
                 r"/api/storage/clear/(cache|logs)": app.clear_storage,
                 r"/api/storage/show": app.show_firmware_folder,
                 r"/api/release/skip/(v[0-9a-z.-]+)": app.skip_release,
