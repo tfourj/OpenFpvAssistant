@@ -55,6 +55,7 @@ class Module:
 class Config:
     version: str
     modules: dict
+    product: str = ""
 
 
 def check_product(product):
@@ -142,13 +143,14 @@ def parse_config(raw):
     if b"<!DOCTYPE" in payload or b"<!ENTITY" in payload:
         raise FirmwareError("the config has unexpected XML declarations")
     try:
-        release = ET.fromstring(payload.rstrip(b"\0")).find("./device/firmware/release")
+        device = ET.fromstring(payload.rstrip(b"\0")).find("./device")
     except ET.ParseError as e:
         raise FirmwareError(f"the config is not valid XML: {e}")
+    release = device.find("./firmware/release") if device is not None else None
     if release is None:
         raise FirmwareError("the config has no release")
     modules = [_parse_module(m) for m in release.iter("module")]
-    return Config(release.get("version", ""), {m.id: m for m in modules})
+    return Config(release.get("version", ""), {m.id: m for m in modules}, device.get("id", ""))
 
 
 def _parse_module(item):
