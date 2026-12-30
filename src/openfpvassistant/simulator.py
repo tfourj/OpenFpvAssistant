@@ -3,9 +3,11 @@
 import base64
 import hashlib
 import hmac
+import io
 import json
 import os
 import struct
+import tarfile
 import time
 from urllib.parse import parse_qs
 
@@ -29,6 +31,9 @@ BATTERY_LOW = b"\xcc"
 STARTED = b"\6"
 NO_CONFIG = b"\xcf"
 SIMPLE_STARTED = b"\xf7"
+# The ways to send an update: as packets or as one tar in slow packets.
+PACKETS, SLOW = 2, 4
+SLOW_SIZE = 1000
 BLOCK_SIZE = 900
 WINDOW = 64
 
@@ -69,9 +74,12 @@ class SimulatedGoggles:
         self.update_state = "idle"
         self.update_size = 0
         self.update_files = {}
+        # Which ways the reply to Assistant's request names. An Air Unit that names none only knows the simple way.
+        self.ways = SLOW if self.is_air_unit else PACKETS
+        self._way = 0
         # The simple way sends no config, so the version an Air Unit has after the update is set here.
-        self.simple_data = bytearray()
-        self.simple_newest = -1
+        self.slow_data = bytearray()
+        self.slow_newest = -1
         self.simple_version = None
         # Tells for every arriving block if it gets lost, and after how many the cable is pulled.
         self.lose = lambda number: False
@@ -104,7 +112,7 @@ class SimulatedGoggles:
                 self._store(packet.payload)
                 continue
             if self.is_air_unit and (packet.command_set, packet.command) == (0, 0x09):
-                self._store_simple(packet)
+                self._store_slow(packet)
                 continue
             payload, pushes = self._answer(packet), []
             if packet.command == 0x32 and payload == b"\0" and packet.payload[0] == activation.USER_INFO:
@@ -135,7 +143,7 @@ class SimulatedGoggles:
         if command == (0, 0x32) and packet.receiver == self._activation and packet.payload:
             return self._answer_activation(packet.payload)
         if packet.command_set == 0 and packet.receiver == self._updater and packet.payload:
-            if self.is_air_unit and packet.command != 0x41:
+            if self.is_air_unit and not self.ways and packet.command != 0x41:
                 return self._answer_simple_update(packet.command, packet.payload)
             return self._answer_update(packet.command, packet.payload)
         return REFUSED
@@ -152,17 +160,19 @@ class SimulatedGoggles:
             if self.battery_low:
                 return BATTERY_LOW
             self.update_state, self.update_files, self._file = "entered", {}, None
-            return b"\0\2\0"
+            return bytes([0, self.ways, 0])
         if command == 0x84 and len(payload) == 12 and self.update_state == "entered":
             self.update_size, chosen, package_type = struct.unpack_from("<QHB", payload, 1)
-            if (chosen, package_type) != (2, 1):
+            if payload[0] or not chosen & self.ways or package_type != 1:
                 return REFUSED
-            self.update_state = "waiting"
-            return b"\0"
-        if command == 0x2A and self.update_state == "waiting":
+            self.update_state, self._way, self.slow_data, self.slow_newest = "waiting", chosen, bytearray(), -1
+            return b"\0" + struct.pack("<H", SLOW_SIZE) if chosen == SLOW else b"\0"
+        if command == 0x2A and self.update_state == "waiting" and self._way == PACKETS:
             return self._start_file(payload) if payload[0] == 1 else self._end_file(payload)
         if command == 0x85 and self.update_state == "waiting":
             # Real ones may not check the size. The first file has to be the config, which names the others.
+            if self._way == SLOW:
+                self.update_files = _unpack(self.slow_data)
             names = list(self.update_files)
             if payload != bytes(16) or sum(map(len, self.update_files.values())) != self.update_size:
                 return REFUSED
@@ -189,10 +199,10 @@ class SimulatedGoggles:
             self.update_size, chosen, package_type = struct.unpack_from("<QHB", payload, 1)
             if (chosen, package_type) != (4, 0):
                 return REFUSED
-            self.update_state, self.simple_data, self.simple_newest = "waiting", bytearray(), -1
+            self.update_state, self.slow_data, self.slow_newest = "waiting", bytearray(), -1
             return b"\0"
         if command == 0x0A and self.update_state == "waiting":
-            if payload != b"\0" + hashlib.md5(self.simple_data).digest():
+            if payload != b"\0" + hashlib.md5(self.slow_data).digest():
                 return REFUSED
             self.update_state, self.reporting = "installing", True
             if self.simple_version is not None:
@@ -200,7 +210,7 @@ class SimulatedGoggles:
             return SIMPLE_STARTED
         return REFUSED
 
-    def _store_simple(self, packet):
+    def _store_slow(self, packet):
         """Keep a block if it follows the newest one. Others are answered with the newest one."""
         if self.blocks_left == 0:
             raise TransportError("USB write failed: no such device")
@@ -210,19 +220,19 @@ class SimulatedGoggles:
         if self.lose(number) or self.update_state != "waiting":
             return
         code = 0
-        if number == self.simple_newest and not packet.flags & 0x60:
+        if number == self.slow_newest and not packet.flags & 0x60:
             return
         if len(packet.payload) != size + 7:
             code = 0xED
-        elif number != self.simple_newest + 1:
+        elif number != self.slow_newest + 1:
             code = 0xF0
-        elif len(self.simple_data) >= self.update_size and size:
+        elif not self.ways and len(self.slow_data) >= self.update_size and size:
             code = 0xF1
         else:
-            self.simple_data += packet.payload[7:]
-            self.simple_newest = number
+            self.slow_data += packet.payload[7:]
+            self.slow_newest = number
         if code or packet.flags & 0x60:
-            reply = struct.pack("<Bi", code, self.simple_newest)
+            reply = struct.pack("<Bi", code, self.slow_newest)
             sequence = packet.sequence
             self._replies.append(Packet(packet.receiver, packet.sender, sequence, IS_REPLY, 0, 0x09, reply).pack())
 
@@ -259,7 +269,7 @@ class SimulatedGoggles:
         self._next_report = time.monotonic() + self.report_every
         self._pushes = self._pushes % 0xFFFF + 1
         payload = self._file.report()
-        self._replies.append(Packet(SYSTEM, PC, self._pushes, IS_REPLY, 0, 0x2A, payload).pack())
+        self._replies.append(Packet(self._updater, PC, self._pushes, IS_REPLY, 0, 0x2A, payload).pack())
 
     def _report(self):
         """Queue the next progress report. The last one repeats until the computer stops the reports."""
@@ -267,7 +277,7 @@ class SimulatedGoggles:
         failed = stage == 4 and value != 1
         percent = 100 if stage == 4 else value
         payload = bytes([stage, value, 1, self._updater.pack(), 1, 0, 0, 0, 0, 0x37 if failed else 1, percent])
-        if stage == 4 and not failed and not self.is_air_unit:
+        if stage == 4 and not failed and self.update_files:
             self.version = self._packed_version()
             self.config = next(data for name, data in self.update_files.items() if name.endswith(".cfg.sig"))
         self._pushes += 1
@@ -275,10 +285,11 @@ class SimulatedGoggles:
 
     def _packed_version(self):
         """Take the new version from the file name of the goggles' own module."""
-        names = [name for name in self.update_files if "_2805_v" in name]
+        module = f"_{self._updater.kind:02d}{self._updater.index:02d}_v"
+        names = [name for name in self.update_files if module in name]
         if not names:
             return self.version
-        parts = names[0].split("_2805_v")[1].split("_")[0].split(".")
+        parts = names[0].split(module)[1].split("_")[0].split(".")
         return int.from_bytes(bytes(int(part) for part in parts), "big")
 
     def _answer_activation(self, payload):
@@ -328,6 +339,15 @@ class SimulatedGoggles:
 
     def close(self):
         pass
+
+
+def _unpack(data):
+    """Return the files in a tar by name, none if it is damaged."""
+    try:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as tar:
+            return {entry.name: tar.extractfile(entry).read() for entry in tar if entry.isfile()}
+    except tarfile.TarError:
+        return {}
 
 
 class _IncomingFile:

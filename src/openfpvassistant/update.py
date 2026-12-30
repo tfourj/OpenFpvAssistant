@@ -3,6 +3,8 @@
 import contextlib
 import os
 import struct
+import tarfile
+import tempfile
 import time
 from dataclasses import dataclass, field
 
@@ -13,21 +15,25 @@ from .simulator import SimulatedGoggles
 from .transport import TransportError
 
 ENTER, PREPARE, START, TRANSFER, CONTROL, STATUS = 0x83, 0x84, 0x85, 0x2A, 0x41, 0x42
-# The simple way to send, for a version with one module. The module is sent without the config.
-SIMPLE_BLOCK, SIMPLE_START = 0x09, 0x0A
+# The slow way sends everything as one tar in slow packets.
+SLOW_BLOCK = 0x09
+# Assistant waits for the reply to every slow packet.
+SLOW_WINDOW = 1
+# The answer to a block that does not follow the newest one.
+OUT_OF_ORDER = 0xF0
+# Used if a device with one module refuses Assistant's way. The module is sent in slow packets, without the config.
+SIMPLE_START, SIMPLE_STARTED = 0x0A, 0xF7
 SIMPLE_PRODUCTS = ("za530",)
 SIMPLE_SIZE, SIMPLE_WINDOW = 1000, 32
-USE_SIMPLE = 4
-# The answer to a block that does not follow the newest one, and to a start that worked.
-OUT_OF_ORDER, SIMPLE_STARTED = 0xF0, 0xF7
 # What Assistant sends for a normal update. It uses 5 to force one.
 MODE = 4
-USE_PACKETS = 2
+USE_FTP, USE_PACKETS, USE_SLOW = 1, 2, 4
 # Package type 3 is one tar. All others are the signed config and then every module on its own.
 ONE_TAR = 3
 START_FILE, END_FILE, BLOCK = 1, 3, 4
 # The action and the block number come before the data.
 MAX_BLOCK = MAX_LENGTH - OVERHEAD - 5
+MAX_SLOW_BLOCK = MAX_LENGTH - OVERHEAD - 7
 READ_EVERY = 32
 # Real devices that may be updated, and those an update was tried on.
 REAL_PRODUCTS = ("zv300", "zv902", "za530")
@@ -66,6 +72,10 @@ class UpdateError(Exception):
         self.started = started
 
 
+class NotOfferedError(UpdateError):
+    """The device entered update mode in no way this app can use."""
+
+
 @dataclass(frozen=True)
 class File:
     path: str
@@ -88,7 +98,7 @@ class Package:
         return sum(file.size for file in self.files)
 
     @property
-    def is_simple(self):
+    def can_be_simple(self):
         return self.product in SIMPLE_PRODUCTS and len(self.files) == 2
 
 
@@ -147,8 +157,8 @@ def build_enter():
     return bytes([MODE])
 
 
-def build_prepare(size, package_type):
-    return struct.pack("<BQHB", 0, size, USE_PACKETS, package_type)
+def build_prepare(size, package_type, way=USE_PACKETS):
+    return struct.pack("<BQHB", 0, size, way, package_type)
 
 
 def build_start(size, name):
@@ -166,7 +176,7 @@ def build_end(md5):
 
 
 def build_begin():
-    # Assistant leaves the MD5 empty when files are sent on their own, each was checked already.
+    # Assistant always leaves the MD5 empty.
     return bytes(16)
 
 
@@ -175,10 +185,10 @@ def build_simple_enter():
 
 
 def build_simple_prepare(size):
-    return struct.pack("<BQHB", 1, size, USE_SIMPLE, 0)
+    return struct.pack("<BQHB", 1, size, USE_SLOW, 0)
 
 
-def build_simple_block(number, data):
+def build_slow_block(number, data):
     return struct.pack("<BIH", 0, number, len(data)) + data
 
 
@@ -186,11 +196,36 @@ def build_simple_start(md5):
     return b"\0" + md5
 
 
-def is_simple_reply(packet):
-    return (packet.command_set, packet.command) == (0, SIMPLE_BLOCK) and packet.is_reply
+def write_tar(package, target):
+    """Pack the signed config and all modules like Assistant does and return the size."""
+    def set_owner(entry):
+        entry.uid = entry.gid = 0
+        entry.uname = entry.gname = "users"
+        entry.mode = 0o777
+        return entry
+
+    with tarfile.open(fileobj=target, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+        for file in package.files:
+            tar.add(file.path, file.name, recursive=False, filter=set_owner)
+        size = tar.offset + 2 * tarfile.BLOCKSIZE
+    # Python pads the end further than Assistant, which stops after two empty blocks.
+    target.truncate(size)
+    return size
 
 
-def parse_simple_reply(payload):
+def is_slow_reply(packet):
+    return (packet.command_set, packet.command) == (0, SLOW_BLOCK) and packet.is_reply
+
+
+def parse_slow_size(payload):
+    """Return the block size from the reply to a prepared slow transfer."""
+    size = struct.unpack_from("<H", payload, 1)[0] if len(payload) >= 3 else 0
+    if not 0 < size <= MAX_SLOW_BLOCK:
+        raise UpdateError(f"the device wants blocks of {size} bytes, which cannot work")
+    return size
+
+
+def parse_slow_reply(payload):
     """Return the number of the newest block that arrived, -1 before the first."""
     if len(payload) < 5 or payload[0] not in (0, OUT_OF_ORDER):
         raise UpdateError(f"the device could not store a block, code {payload[0] if payload else 0:#04x}")
@@ -198,13 +233,16 @@ def parse_simple_reply(payload):
 
 
 def parse_enter(payload):
-    """Return the package type, once packets are known to work."""
-    if len(payload) < 3 or not payload[1] & USE_PACKETS:
-        raise UpdateError("the device does not take updates as packets")
+    """Return the way to send and the package type. Assistant prefers FTP, then packets, then slow packets."""
+    ways = payload[1] if len(payload) > 1 else 0
     package_type = payload[3] if len(payload) > 3 else 1
-    if package_type == ONE_TAR:
-        raise UpdateError("the device wants the update as one file, which is not supported yet")
-    return package_type
+    if ways & USE_PACKETS and package_type != ONE_TAR:
+        return USE_PACKETS, package_type
+    if ways & USE_SLOW:
+        return USE_SLOW, package_type
+    if ways & USE_PACKETS:
+        raise NotOfferedError("the device wants the update as one file, which is not supported yet")
+    raise NotOfferedError("the device does not take updates as packets")
 
 
 def parse_wait(payload, at):
@@ -294,7 +332,7 @@ class Installer(Device):
                 self._reports.append(parse_report(packet.payload))
 
     def _is_routine(self, packet):
-        return is_transfer(packet) or is_simple_reply(packet)
+        return is_transfer(packet) or is_slow_reply(packet)
 
     def _ask(self, command, payload, timeout, what, started=False, tries=1, accepted=(0,)):
         # Mostly once, since a lost reply does not say whether the goggles went on.
@@ -331,11 +369,21 @@ class Installer(Device):
         self._expected = package.modules.get(f"{self._module.kind:02d}{self._module.index:02d}")
 
         progress("Entering update mode", None)
-        if package.is_simple:
+        simple = False
+        try:
+            way, package_type = self._enter()
+        except NotOfferedError as e:
+            if not package.can_be_simple:
+                raise UpdateError(f"{e}, restart it")
+            log.add("usb", f"{e}, trying the simple way")
             self._enter_simple()
+            simple = True
+        if simple:
             self._send_simple(package.files[1], progress)
+        elif way == USE_SLOW:
+            self._send_tar(package, package_type, progress)
         else:
-            self._send_files(package, self._enter(), progress)
+            self._send_files(package, package_type, progress)
         if confirm is not None and confirm(warning) is not True:
             raise UpdateError("stopped, nothing was installed, restart the device")
         progress("The device checks the package", None)
@@ -343,7 +391,7 @@ class Installer(Device):
         # From here a lost reply can mean that the goggles are already writing.
         what = "the device did not accept the package"
         command, begin = START, build_begin()
-        if package.is_simple:
+        if simple:
             command, begin = SIMPLE_START, build_simple_start(package.files[1].md5)
         accepted = (0, STARTED, SIMPLE_STARTED, BATTERY_LOW)
         reply = self._ask(command, begin, 120.0, what, True, accepted=accepted)
@@ -377,19 +425,19 @@ class Installer(Device):
                     self._pushed(packet)
 
     def _enter(self):
-        reply = self._ask_to_enter(build_enter())
-        try:
-            return parse_enter(reply)
-        except UpdateError as e:
-            raise UpdateError(f"{e}, restart it")
+        # Any code is accepted here, a refusal means that Assistant's way does not work.
+        reply = self._ask_to_enter(build_enter(), range(256))
+        if reply[0] not in (0, WAIT):
+            raise NotOfferedError(f"the device refused to enter update mode, code {reply[0]:#04x}")
+        return parse_enter(reply)
 
     def _enter_simple(self):
         reply = self._ask_to_enter(build_simple_enter())
-        if len(reply) < 3 or not reply[1] & USE_SIMPLE:
+        if len(reply) < 3 or not reply[1] & USE_SLOW:
             raise UpdateError("the device does not take updates this way, restart it")
 
-    def _ask_to_enter(self, payload):
-        reply = self._ask_patiently(ENTER, payload, "cannot enter update mode", 3, (0, BATTERY_LOW))
+    def _ask_to_enter(self, payload, accepted=(0, BATTERY_LOW)):
+        reply = self._ask_patiently(ENTER, payload, "cannot enter update mode", 3, accepted)
         if reply[0] == BATTERY_LOW:
             raise UpdateError("the battery is too low for an update")
         if reply[0] == WAIT:
@@ -397,21 +445,45 @@ class Installer(Device):
             reply = reply[:3] + reply[11:]
         return reply
 
-    def _send_simple(self, file, progress):
-        """Send one file in short bursts. The device answers the last block of each with the newest one it has."""
-        def send(number, wanted):
-            f.seek(number * SIMPLE_SIZE)
-            data = f.read(SIMPLE_SIZE)
-            if len(data) != min(SIMPLE_SIZE, file.size - number * SIMPLE_SIZE):
-                raise UpdateError(f"{file.name} changed while it was sent")
-            self._send_quietly(SIMPLE_BLOCK, build_simple_block(number, data), NEEDS_REPLY if wanted else 0)
-
-        total = -(-file.size // SIMPLE_SIZE)
-        arrived = sent = 0
-        limit = SIMPLE_WINDOW
+    def _send_tar(self, package, package_type, progress):
+        """Send everything as one tar in slow packets."""
         try:
-            self._ask_patiently(PREPARE, build_simple_prepare(file.size), "cannot prepare the transfer", 1)
-            log.add("usb", f"sending {file.name}, {file.size} bytes in blocks of {SIMPLE_SIZE}")
+            with tempfile.TemporaryDirectory() as folder:
+                path = os.path.join(folder, "update.tar")
+                with open(path, "wb") as target:
+                    size = write_tar(package, target)
+                file = File(path, f"{package.product}.tar", size, b"")
+                # Like Assistant, name the size of the files, and that of the tar only for this package type.
+                announced = size if package_type == ONE_TAR else package.size
+                self._send_slowly(file, build_prepare(announced, package_type, USE_SLOW), None, SLOW_WINDOW, progress)
+        except OSError as e:
+            raise UpdateError(f"cannot pack the files: {e}, nothing was installed, restart the device")
+
+    def _send_simple(self, file, progress):
+        self._send_slowly(file, build_simple_prepare(file.size), SIMPLE_SIZE, SIMPLE_WINDOW, progress)
+
+    def _send_slowly(self, file, prepare, block, window, progress):
+        """Send one file in short bursts. The device answers the last block of each with the newest one it has.
+
+        Without a block size, the device names it.
+        """
+        def send(number, wanted):
+            f.seek(number * block)
+            data = f.read(block)
+            if len(data) != min(block, file.size - number * block):
+                raise UpdateError(f"{file.name} changed while it was sent")
+            self._send_quietly(SLOW_BLOCK, build_slow_block(number, data), NEEDS_REPLY if wanted else 0)
+
+        arrived = sent = 0
+        limit = window
+        try:
+            reply = self._ask_patiently(PREPARE, prepare, "cannot prepare the transfer", 1)
+            if reply[0] == WAIT and not block:
+                # Where the block size is then is not known.
+                raise UpdateError("the device asked to wait and gave no block size")
+            block = block or parse_slow_size(reply)
+            total = -(-file.size // block)
+            log.add("usb", f"sending {file.name}, {file.size} bytes in blocks of {block}")
             changed = time.monotonic()
             with open(file.path, "rb") as f:
                 while arrived < total:
@@ -419,10 +491,10 @@ class Installer(Device):
                     for number in range(arrived, end):
                         send(number, number == end - 1)
                     sent = max(sent, end)
-                    newest = self._wait_for_simple(self._sequence, self._stall / 5)
+                    newest = self._wait_for_slow(self._sequence, self._stall / 5)
                     if newest >= sent:
                         raise UpdateError("the device reports a block that was not sent")
-                    limit = min(SIMPLE_WINDOW, limit * 2) if newest + 1 >= end else max(1, limit // 2)
+                    limit = min(window, limit * 2) if newest + 1 >= end else max(1, limit // 2)
                     if newest + 1 > arrived:
                         arrived, changed = newest + 1, time.monotonic()
                         progress("Sending", arrived * 100 // total)
@@ -433,7 +505,7 @@ class Installer(Device):
             raise UpdateError(f"{e}, nothing was installed, restart the device")
         log.add("usb", f"sent {file.name}")
 
-    def _wait_for_simple(self, sequence, timeout):
+    def _wait_for_slow(self, sequence, timeout):
         """Return the newest block the device names until it answers this packet, -1 without an answer."""
         newest = -1
         end = time.monotonic() + timeout
@@ -441,8 +513,8 @@ class Installer(Device):
             for packet in self._receive(left):
                 if not packet.is_reply:
                     self._pushed(packet)
-                elif is_simple_reply(packet) and packet.sender == self._module:
-                    newest = max(newest, parse_simple_reply(packet.payload))
+                elif is_slow_reply(packet) and packet.sender == self._module:
+                    newest = max(newest, parse_slow_reply(packet.payload))
                     if packet.sequence == sequence:
                         return newest
         return newest
