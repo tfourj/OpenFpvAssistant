@@ -73,8 +73,8 @@ version is that of module `2805`, not of the whole package.
 
 Activation protocol request: `00` in mode 2. The reply's second byte is the protocol, 3 on the Goggles 3.
 
-Activation status request for protocol 3: `31 31 00 00 00` in mode 2. Reply: bit 0 of byte 1 is set when activated, the serial
-number's length is at 19 and the serial number at 20.
+Activation status request for protocol 3: `31 31 00 00 00` in mode 2. Reply: bit 0 of byte 1 is set when activated, the
+serial number's length is at 19 and the serial number at 20.
 
 ## Update
 
@@ -89,26 +89,107 @@ requests. Installing stays out until both are known, since a wrong step could le
 
 ## Activation
 
-1. The device sends one 154-byte block for each module.
-2. Assistant sends the DJI account's login details to the device (`0x32`, action `0x35`).
-3. Assistant puts the blocks in a protobuf message, wraps it in a second one, and posts it to
-   `/api/v3/eagle/activation` as Base64 with an HMAC signature.
-4. The reply is written back to the device with `0x32`.
+From the code only, except the status reads. Nothing here has been sent. This is protocol 3, which Assistant uses for
+the Goggles 3 and N3. All messages are command `0x32`, and the first payload byte is the action.
+
+1. The goggles push an activation request (`0x33`).
+2. Assistant answers with the account's user ID (`0x35`). Without a login it stays silent.
+3. The goggles push one 154-byte block per module (`0x36`). Byte 38 tells the modules apart.
+4. Assistant posts the blocks to DJI.
+5. Each block in DJI's reply is written to the goggles as is. DJI's server makes these, so activation can't work
+   offline.
+6. Assistant sets the country code. The restart command is `0x38`.
+
+Request from the goggles, `0x33`:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 1 | `0x33` |
+| 1 | 4 | Not read |
+| 5 | 16 | Nonce |
+| 21 | 1 | Unnamed, kept by Assistant |
+| 22 | 1 | Serial number length |
+| 23 | 32 | Serial number |
+
+Answer from Assistant, `0x35`:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 1 | `0x35` |
+| 1 | 1 | Serial number length |
+| 2 | 32 | Serial number |
+| 34 | 16 | Nonce |
+| 50 | 4 | Unix time |
+| 54 | 28 | Never set by Assistant |
+| 82 | 1 | User ID length |
+| 83 | 48 | User ID |
+
+### Server
+
+`POST https://active.dji.com/api/v3/eagle/activation`, form field `data`: a `RootData` message in Base64. The
+`Signature` header is an HMAC-SHA1 with a key from Assistant's code. That key is not in this repository.
 
 ```proto
+message RootData {
+  int32 version = 1;             // 3
+  EncryptionType encryption = 2; // AES, though no encryption was found
+  PlatformType platform = 3;     // PC
+  string app_key = 4;            // empty
+  int32 app_version = 5;
+  int32 plaintext_len = 6;       // not set
+  bytes content = 7;             // DeviceActiveV3
+  string cmd = 8;                // not set
+  int32 timestamp = 9;
+  string signature = 10;         // not set
+}
+
 message DeviceActiveV3 {
-  repeated bytes contents = 1;
+  repeated bytes contents = 1; // the 154-byte blocks
   string uid = 2;
-  int32 product_type = 3;
-  int32 sub_product_type = 4;
+  int32 product_type = 3;      // 135 for the N3
+  int32 sub_product_type = 4;  // 0 for the N3
   string firmware_version = 5;
-  string app_version = 6;
+  string app_version = 6;      // 2.1.43.0
   string device_name = 7;
 }
 ```
 
-No update step shows up in this code. The firmware version is sent along, so DJI's server could still refuse old
-firmware. Activation needs a DJI login.
+The reply is JSON. `status` 200 means success, and `message` then holds a `RootData` in Base64 with the new blocks.
 
-A new Goggles N3 with module version 10.00.34.34, older than any version DJI lists, reports protocol 3 and not
-activated. Its status reply has the same layout.
+### Refusals
+
+| `ERROR_STEP_CODE` | Failed at |
+|---|---|
+| 1 | The goggles sent no blocks |
+| 2 | Server unreachable, or its `status` was not 200 |
+| 3 | Reading the reply's `RootData` |
+| 4 | Reading the reply's `DeviceActiveV3` |
+| 5 | The goggles refused a block |
+| 6 | The reply had no blocks |
+
+For a server refusal, `ERROR_SUB_CODE` is the server's `status`. Assistant has no list of what each value means.
+
+The activation code has no check for old firmware and no update step. The firmware version is sent along, so DJI's
+server could still refuse it.
+
+### Login
+
+Assistant uses its own form, not a DJI web page. It posts `userName`, `password`, `areaCode` and, when asked,
+`captchaTicket` to `https://account-api.dji.com/apis/apprest/v1/user_login` with signed headers. Code 604 asks for a
+captcha. The reply has `token` and `user_id`, which Assistant stores encrypted in its settings. Later starts renew the
+token with `/apis/apprest/v1/token`.
+
+Activation itself only sends the user ID, not the token.
+
+### Checked on a Goggles N3
+
+A new N3 with module version 10.00.34.34, older than any version DJI lists, reports protocol 3 and not activated. Its
+status reply has the same layout. Module `0x1C` index 4 answers, the same one Assistant's N3 settings name.
+
+### Unknown
+
+- What DJI's server checks, and which firmware it accepts
+- What the 28 unset bytes in `0x35` are for
+- Why `encryption` says AES
+- Whether the goggles need a reply to their two pushes
+- Whether an activation can be undone

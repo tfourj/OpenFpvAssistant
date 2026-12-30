@@ -7,7 +7,7 @@ An open source replacement for DJI Assistant 2, starting with the DJI Goggles 3.
 | List, compare and download firmware | Works |
 | Show product, firmware module, serial number and activation status | Works, checked on a Goggles 3 and a Goggles N3 |
 | Install an update | Not included, [traced in part](docs/protocol.md#update) |
-| Activate | Not included, [traced in part](docs/protocol.md#activation) |
+| Activate | Not included, [traced from the code](docs/protocol.md#activation) |
 
 The app can only send the two read requests in `device.py`, so it cannot change anything on a device.
 
