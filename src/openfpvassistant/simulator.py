@@ -458,7 +458,7 @@ def make_demo(product, activated=False):
     return device
 
 
-def write_version(folder, product="zv902", rollback=0):
+def write_version(folder, product="zv902", rollback=0, version="01.00.1700"):
     """Write a made-up firmware version, laid out like a downloaded one."""
     files = {AIR_UNIT_FILES[product]: b"demo system" * 20_000} if product in AIR_UNIT_FILES else {
         f"{product}_2805_v10.00.69.07_20261217.pro.fw.sig": b"demo system" * 20_000,
@@ -470,4 +470,4 @@ def write_version(folder, product="zv902", rollback=0):
             f.write(data)
         modules += make_module(name, data)
     with open(os.path.join(folder, f"{product}.cfg.sig"), "wb") as f:
-        f.write(make_config(product, "01.00.1700", rollback, modules))
+        f.write(make_config(product, version, rollback, modules))

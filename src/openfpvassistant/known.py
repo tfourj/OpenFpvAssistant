@@ -51,10 +51,10 @@ MODULES = {
 }
 
 
-def merge(product, releases):
-    """Add the known versions that DJI's list does not have. DJI's own entries stay as they are."""
+def merge(product, releases, saved=()):
+    """Add the known and saved versions that DJI's list does not have. DJI's own entries stay as they are."""
     listed = {release.version for release in releases}
-    missing = [firmware.Release(version, "", "") for version in MODULES.get(product, {}) if version not in listed]
+    missing = [firmware.Release(version, "", "") for version in {*MODULES.get(product, {}), *saved} - listed]
     return sorted([*releases, *missing], key=lambda r: firmware.version_key(r.version), reverse=True)
 
 

@@ -245,10 +245,20 @@ class App:
         return self.account()
 
     def releases(self, product, again=False):
-        releases, checked = self._cache.releases(product, signing.read_signing_value(self.service), again)
+        """Return DJI's list with the known and saved versions. listed is None if DJI's list could not be read."""
+        error = checked = None
+        try:
+            releases, checked = self._cache.releases(product, signing.read_signing_value(self.service), again)
+        except (firmware.FirmwareError, signing.SigningError) as e:
+            # A new check that failed leaves the list that is shown.
+            if again:
+                raise
+            log.add("error", str(e))
+            releases, error = [], str(e)
         listed = {release.version for release in releases}
-        merged = [asdict(r) | {"listed": r.version in listed} for r in known.merge(product, releases)]
-        return {"releases": merged, "checked": checked}
+        merged = known.merge(product, releases, firmware.find_downloads(self.folder, product))
+        values = [asdict(r) | {"listed": None if error else r.version in listed} for r in merged]
+        return {"releases": values, "checked": checked, "error": error}
 
     def changes(self, product, old, new):
         value = signing.read_signing_value(self.service)
@@ -560,7 +570,10 @@ class App:
                     send(folder)
             else:
                 folder = firmware.version_folder(self.folder, product, version)
-                firmware.download(product, version, signing.read_signing_value(self.service), folder, downloaded)
+                progress("Checking the files", None)
+                # DJI is not asked for a version that is saved, since it may have removed it.
+                if not firmware.is_verified(folder, product, version):
+                    firmware.download(product, version, signing.read_signing_value(self.service), folder, downloaded)
                 send(folder)
             result = {"state": "done"}
         except EXPECTED as e:

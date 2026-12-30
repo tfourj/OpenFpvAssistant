@@ -296,6 +296,18 @@ def is_complete(folder, product, version):
     return bool(sizes) and config.version == version and sizes == [module.size for module in config.modules.values()]
 
 
+def is_verified(folder, product, version):
+    """Tell if a version is whole and every module matches the config, without asking DJI. This reads every file."""
+    if not is_complete(folder, product, version):
+        return False
+    try:
+        with open(os.path.join(folder, f"{product}.cfg.sig"), "rb") as f:
+            config = parse_config(f.read())
+        return all(file_md5(os.path.join(folder, m.file)) == m.md5 for m in config.modules.values())
+    except (OSError, FirmwareError):
+        return False
+
+
 def find_downloads(parent, product):
     """Return the downloaded versions of a product and whether each one is complete."""
     found = {}

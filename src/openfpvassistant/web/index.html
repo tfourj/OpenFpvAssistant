@@ -800,7 +800,7 @@ function showUpdate(title, locked, ...content) {
   if (!$("update").open) $("update").showModal();
 }
 
-function openUpdate(device, version) {
+function openUpdate(device, { version, listed }) {
   const list = make("dl");
   const rows = [["New version", version], ["Installed firmware module", device.firmware ?? "Unknown"],
     ["Serial number", `ends in ${device.serial.slice(-4)}`]];
@@ -815,6 +815,7 @@ function openUpdate(device, version) {
   });
   showUpdate(`Update ${names[device.product] ?? device.product}`, false, list,
     ...(device.tried ? [] : [line("Nobody has tried an update with this app on this device yet.")]),
+    ...(listed === false ? [line("DJI does not offer this version. It may have removed it because of a problem.")] : []),
     line("The files are downloaded if needed and sent first. You are asked again before anything is installed."),
     line("Use a full battery and keep the computer awake."), button);
 }
@@ -915,11 +916,12 @@ async function loadFirmware(id, device, again = false) {
   let content;
   try {
     const list = again ? api(`firmware/${id}/check`, "POST") : api(`firmware/${id}`);
-    const [{ releases, checked }, downloads] = await during(again ? "Checking for firmware" : "Loading firmware list",
+    const [{ releases, checked, error }, downloads] = await during(again ? "Checking for firmware" : "Loading firmware list",
       Promise.all([list, api(`firmware/${id}/downloads`)]));
     if (again) knownReleases.clear();
     if (left()) return;
-    $("checked").textContent = describeCheck(checked);
+    if (error) $("checked").replaceChildren(problem({ message: error }));
+    else $("checked").textContent = describeCheck(checked);
     if (again && shown) showDetails(shown);
     saved = downloads.versions;
     showLabel = downloads.show;
@@ -965,10 +967,11 @@ function releaseRow(id, release, older, latest, device) {
     const pills = [latest && "Latest", installed === release.version && "Installed"].filter(Boolean);
     row.querySelector(".pills").replaceChildren(
       ...pills.map(textContent => make("span", { className: "pill", textContent })));
-    const state = [release.listed ? release.date : "Not offered by DJI", saved[release.version] && "Downloaded"];
+    const state = [release.listed === false ? "Not offered by DJI" : release.date, saved[release.version] && "Downloaded"];
     row.querySelector(".grow").textContent = state.filter(Boolean).join(" · ");
-    // DJI does not send versions it does not list. Files that were downloaded before can still be managed.
-    if (!release.listed && (device || !(release.version in saved))) actions.replaceChildren();
+    // DJI does not send versions it does not list. Files that are saved can still be installed and managed.
+    const usable = release.listed || (device ? saved[release.version] : release.version in saved);
+    if (!usable) actions.replaceChildren();
     else actions.replaceChildren(...device ? [installButton(release)] : fileButtons(id, release, details));
   };
   item.showSaved();
@@ -982,7 +985,7 @@ function installButton(release) {
   const text = saved[release.version] ? "Install" : "Download & Install";
   const button = iconButton("install", text, "get");
   button.setAttribute("aria-label", `${text} ${release.version}`);
-  button.onclick = () => openUpdate(shown, release.version);
+  button.onclick = () => openUpdate(shown, release);
   return button;
 }
 
@@ -1024,9 +1027,9 @@ function fileButtons(id, release, details) {
   const download = async () => showDownloads((await post("download")).downloads);
   const again = async () => showDownloads((await post("download-again")).downloads);
   if (!(version in saved)) return [add("download", "Download", "get", download)];
-  if (!saved[version]) return [add("download", "Continue download", "get", download), remove];
+  if (!saved[version]) return [...(release.listed ? [add("download", "Continue download", "get", download)] : []), remove];
   return [add("folder", showLabel, "show", () => post("show")),
-    add("refresh", "Re-download", "get", again), remove];
+    ...(release.listed ? [add("refresh", "Re-download", "get", again)] : []), remove];
 }
 
 async function refreshSaved() {

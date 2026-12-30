@@ -55,7 +55,7 @@ def follow_downloads(client):
 def save_version(client, version="01.00.1500"):
     folder = os.path.join(client.app.folder, f"zv300-{version}")
     os.makedirs(folder)
-    simulator.write_version(folder, "zv300")
+    simulator.write_version(folder, "zv300", version=version)
     return folder
 
 
@@ -369,6 +369,21 @@ def test_list_has_versions_that_dji_removed(client, monkeypatch):
     assert releases[-1] == {"version": "01.00.0100", "date": "", "notes": "", "listed": False}
 
 
+def test_saved_versions_are_listed_without_dji(client, monkeypatch):
+    def refuse(*args):
+        raise firmware.FirmwareError("cannot reach DJI's server")
+
+    monkeypatch.setattr(firmware, "fetch_releases", refuse)
+    save_version(client, "01.00.0700")
+    status, body = client("/api/firmware/zv300")
+    reply = json.loads(body)
+    assert status == 200 and reply["error"] == "cannot reach DJI's server" and reply["checked"] is None
+    versions = [release["version"] for release in reply["releases"]]
+    assert versions == sorted({"01.00.0700", *known.MODULES["zv300"]}, reverse=True)
+    assert {release["listed"] for release in reply["releases"]} == {None}
+    assert client("/api/firmware/zv300/check", "POST")[0] == 502
+
+
 @pytest.mark.parametrize("modules", known.MODULES.values())
 def test_known_modules_rise_with_the_version(modules):
     assert list(modules) == sorted(modules)
@@ -380,7 +395,7 @@ def test_check_again_asks_for_the_list(client, monkeypatch):
     monkeypatch.setattr(known, "MODULES", {})
     asked = []
     monkeypatch.setattr(client.app._cache, "releases", lambda product, value, again: asked.append(again) or ([], 5))
-    assert json.loads(client("/api/firmware/zv300")[1]) == {"releases": [], "checked": 5}
+    assert json.loads(client("/api/firmware/zv300")[1]) == {"releases": [], "checked": 5, "error": None}
     assert client("/api/firmware/zv300/check")[0] == 404
     assert client("/api/firmware/zv300/check", "POST", **{"X-Token": "wrong"})[0] == 403
     assert client("/api/firmware/zv300/check", "POST")[0] == 200 and asked == [False, True]
@@ -480,6 +495,27 @@ def test_update_downloads_and_installs(client, real_update):
     post(client, "install", id=key)
     assert follow_update(client, "done", "failed")["state"] == "done"
     assert real_update[-1] == "installed"
+
+
+def test_saved_version_is_installed_without_dji(client, real_update):
+    save_version(client)
+    post(client, "start", **CHOSEN)
+    follow_update(client, "confirm")
+    assert real_update == ["DEMO0000000000"]
+    post(client, "cancel")
+    follow_update(client, "failed")
+
+
+def test_damaged_saved_version_is_downloaded_again(client, real_update, monkeypatch):
+    folder = save_version(client)
+    [name] = [name for name in os.listdir(folder) if "_1403_" in name]
+    with open(os.path.join(folder, name), "r+b") as f:
+        f.write(b"x")
+    asked = []
+    monkeypatch.setattr(firmware, "download", lambda *args: asked.append(args[1]))
+    post(client, "start", **CHOSEN)
+    assert "does not match" in follow_update(client, "failed")["error"]
+    assert asked == ["01.00.1500"] and real_update == []
 
 
 def test_update_is_cancelled_while_downloading(client, real_update, monkeypatch):
