@@ -60,7 +60,7 @@ def write_private(path, data):
             os.remove(draft)
 
 
-def sign_in(name, password, service=None):
+def sign_in(name, password, service=None, solved=None):
     """Sign in to DJI and save the user ID, never the password, email or login token."""
     key = login.read_login_key(service)
     # DJI expects the same device ID each time, so a random one is kept.
@@ -68,7 +68,7 @@ def sign_in(name, password, service=None):
     if not isinstance(device_id, str) or not device_id:
         device_id = str(uuid.uuid4())
         _save({"device_id": device_id})
-    _save({"device_id": device_id, "user_id": login.sign_in(name, password, device_id, key)})
+    _save({"device_id": device_id, "user_id": login.sign_in(name, password, device_id, key, solved)})
 
 
 def sign_out():

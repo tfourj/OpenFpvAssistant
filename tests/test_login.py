@@ -10,6 +10,9 @@ from openfpvassistant.login import LoginError
 
 KEY = b"01234567-89ab-cdef-0123-456789abcdef"
 TOKEN = "secret-login-token"
+SITE_KEY = "6Lpretend-site_key-0123456789"
+NO_CAPTCHA = {"captchaConfig": {"AppLogin": {"captchaSwitch": False, "captchaList": []}}}
+GOOGLE = [{"captchaType": "googleCaptcha", "sdkConfig": {"google.siteKey": SITE_KEY}}]
 ACCEPTED = json.dumps({"code": 0, "data": {"user_id": "1234567890123456789", "token": TOKEN}}).encode()
 
 
@@ -19,12 +22,20 @@ def dji(serve, monkeypatch):
     monkeypatch.setattr(login, "read_login_key", lambda service=None: KEY)
     send = login.sign_in
 
-    def start(reply=ACCEPTED, status=200, headers=None):
+    def start(reply=ACCEPTED, status=200, headers=None, init=NO_CAPTCHA, ticket=None):
         seen = []
 
         def answer(body, sent):
-            seen.append((urllib.parse.parse_qs(body.decode(), keep_blank_values=True), sent))
-            return status, headers or {}, reply
+            form = urllib.parse.parse_qs(body.decode(), keep_blank_values=True)
+            if "password" in form:
+                seen.append((form, sent))
+                return status, headers or {}, reply
+            if "gRecaptchaResponse" in form:
+                assert form["captchaType"] == ["googleCaptcha"] and form["captchaModule"] == ["AppLogin"]
+                found = {"code": 0, "data": {"captchaTicket": ticket}} if ticket else {"code": 526}
+                return 200, {}, json.dumps(found).encode()
+            assert form == {"captchaModule": ["AppLogin"]}
+            return 200, {}, json.dumps({"code": 0, "data": init}).encode()
 
         address, _ = serve(answer)
         monkeypatch.setattr(login, "sign_in", lambda *args: send(*args, host=address))
@@ -78,6 +89,53 @@ def test_refusals(dji, code, message):
     with pytest.raises(LoginError, match=message):
         account.sign_in("a@example.com", "hunter2")
     assert account.saved_user_id() is None
+
+
+def captcha_config(first, switch=False):
+    return {"captchaConfig": {"AppLogin": {"captchaSwitch": switch, "captchaList": first}}}
+
+
+@pytest.mark.parametrize("code", [604, 605])
+def test_captcha_after_a_sign_in(dji, code):
+    seen = dji(json.dumps({"code": code}).encode(), init=captcha_config(GOOGLE))
+    with pytest.raises(login.CaptchaNeeded) as raised:
+        account.sign_in("a@example.com", "hunter2")
+    assert raised.value.site_key == SITE_KEY and len(seen) == 1
+    assert account.saved_user_id() is None
+
+
+def test_captcha_comes_before_the_password(dji):
+    seen = dji(init=captcha_config(GOOGLE, switch=True))
+    with pytest.raises(login.CaptchaNeeded):
+        account.sign_in("a@example.com", "hunter2")
+    assert seen == []
+
+
+def test_solved_captcha(dji):
+    seen = dji(init=captcha_config(GOOGLE, switch=True), ticket="the-ticket")
+    account.sign_in("a@example.com", "hunter2", solved="solved")
+    [(form, _)] = seen
+    assert form["captchaTicket"] == ["the-ticket"] and form["password"] == ["hunter2"]
+    assert account.saved_user_id() == "1234567890123456789"
+
+
+@pytest.mark.parametrize("solved", ["wrong", "", "x" * 20000])
+def test_refused_captcha_does_not_send_the_password(dji, solved):
+    seen = dji()
+    with pytest.raises(LoginError, match="captcha"):
+        account.sign_in("a@example.com", "hunter2", solved=solved)
+    assert seen == []
+
+
+@pytest.mark.parametrize("first", [
+    [], None, [{"captchaType": "imageCaptcha"}], [GOOGLE[0] | {"captchaType": "aliCaptchaV2"}],
+    [{"captchaType": "googleCaptcha", "sdkConfig": {"google.siteKey": "<script>"}}],
+    [{"captchaType": "googleCaptcha", "sdkConfig": {"google.siteKey": 5}}],
+])
+def test_other_captchas(dji, first):
+    dji(b'{"code": 605}', init=captcha_config(first))
+    with pytest.raises(LoginError, match="DJI Assistant 2"):
+        account.sign_in("a@example.com", "hunter2")
 
 
 @pytest.mark.parametrize("reply", [

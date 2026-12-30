@@ -66,7 +66,7 @@ VALUES = json.dumps({"account": "a@example.com", "password": "hunter2"})
 def test_sign_in_and_out(client, monkeypatch):
     client.app.demo = False
     saved = {}
-    monkeypatch.setattr(account, "sign_in", lambda name, password, service: saved.update(id="1", sent=(name, password)))
+    monkeypatch.setattr(account, "sign_in", lambda name, password, *rest: saved.update(id="1", sent=(name, password)))
     monkeypatch.setattr(account, "sign_out", saved.clear)
 
     def current(service):
@@ -92,6 +92,25 @@ def test_refused_sign_in_is_reported(client, monkeypatch):
     assert client("/api/account/sign-in", "POST", VALUES) == (502, b'{"error": "wrong password"}')
 
 
+def test_captcha_goes_through_the_page(client, monkeypatch):
+    client.app.demo = False
+    solved = []
+
+    def sign_in(name, password, service, captcha):
+        if captcha is None:
+            raise login.CaptchaNeeded("site-key")
+        solved.append(captcha)
+
+    monkeypatch.setattr(account, "sign_in", sign_in)
+    monkeypatch.setattr(account, "current_user_id", lambda service: ("private-id", "app"))
+    assert client("/api/account/sign-in", "POST", VALUES) == (200, b'{"captcha": "site-key"}')
+    values = json.loads(VALUES)
+    assert client("/api/account/sign-in", "POST", json.dumps(values | {"captcha": 5}))[0] == 502
+    body = json.dumps(values | {"captcha": "s" * 8000})
+    assert client("/api/account/sign-in", "POST", body) == (200, b'{"source": "app"}')
+    assert solved == ["s" * 8000]
+
+
 def test_demo_sign_in_contacts_nobody(client, monkeypatch, account_file):
     monkeypatch.setattr(account, "sign_in", None)
     assert client("/api/account/sign-in", "POST", VALUES) == (200, b'{"source": "app"}')
@@ -99,7 +118,7 @@ def test_demo_sign_in_contacts_nobody(client, monkeypatch, account_file):
     assert not account_file.exists()
 
 
-@pytest.mark.parametrize("body", [None, "", "[]", "{", '{"account": 1, "password": "x"}', "x" * 5000])
+@pytest.mark.parametrize("body", [None, "", "[]", "{", '{"account": 1, "password": "x"}', "x" * 20000])
 def test_bad_sign_in_requests(client, body):
     assert client("/api/account/sign-in", "POST", body)[0] == 502
 

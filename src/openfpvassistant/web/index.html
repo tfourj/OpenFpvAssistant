@@ -85,6 +85,9 @@
   #activation-body dl { grid-template-columns: 1fr; gap: 6px; }
   #activation-body dl div { display: flex; justify-content: space-between; gap: 16px; }
   .panel dl + button { margin-top: 20px; }
+  #sign-in iframe {
+    display: block; width: calc(100% + 40px); height: 540px; margin: 16px -20px 0; border: 0; color-scheme: light;
+  }
   form { display: grid; gap: 16px; margin-top: 24px; }
   label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
   input {
@@ -433,6 +436,38 @@ function openSignIn(then) {
   $("sign-in").querySelector("input").focus();
 }
 
+const captchaPage = "https://account.djicdn.com/google_captcha_v2_electron.min.html";
+
+/** Shows DJI's own captcha page for the user to solve. Resolves to null once the dialog is closed. */
+function solveCaptcha(siteKey) {
+  const origin = new URL(captchaPage).origin;
+  const frame = make("iframe", { title: "Captcha" });
+  return new Promise((resolve, reject) => {
+    const finish = (settle, value) => {
+      removeEventListener("message", receive);
+      $("sign-in").removeEventListener("close", closed);
+      frame.remove();
+      settle(value);
+    };
+    const closed = () => finish(resolve, null);
+    const receive = ({ source, origin: sender, data }) => {
+      if (source !== frame.contentWindow || sender !== origin || data?.type !== "RESULT") return;
+      if (data.ok && typeof data.data === "string") return finish(resolve, data.data);
+      const expired = data.error?.code === "RECAPTCHA_EXPIRED";
+      finish(reject, new Error(expired ? "The captcha expired, try again" : "The captcha could not be loaded"));
+    };
+    addEventListener("message", receive);
+    $("sign-in").addEventListener("close", closed);
+    frame.onload = () => {
+      const cfg = { siteKey, region: "us", mode: "embed", language: "en", theme: "dark" };
+      frame.contentWindow.postMessage({ type: "setTheme", theme: "dark" }, origin);
+      frame.contentWindow.postMessage({ type: "init", cfg }, origin);
+    };
+    frame.src = captchaPage;
+    $("sign-in-form").append(frame);
+  });
+}
+
 function signInForm(then) {
   const name = make("input", { type: "text", name: "username", autocomplete: "username", required: true });
   const password = make("input", {
@@ -450,11 +485,20 @@ function signInForm(then) {
     const values = { account: name.value, password: password.value };
     password.value = "";
     try {
-      showAccount(await api("account/sign-in", "POST", values));
+      let reply = await api("account/sign-in", "POST", values);
+      while (reply.captcha) {
+        if (!form.isConnected) return;
+        form.hidden = true;
+        const captcha = await solveCaptcha(reply.captcha);
+        if (captcha === null) return;
+        form.hidden = false;
+        reply = await api("account/sign-in", "POST", { ...values, captcha });
+      }
+      showAccount(reply);
       $("sign-in").close();
       then?.();
     }
-    catch (error) { form.append(problem(error)); password.focus(); }
+    catch (error) { form.hidden = false; form.append(problem(error)); password.focus(); }
     button.disabled = false;
   };
   return form;

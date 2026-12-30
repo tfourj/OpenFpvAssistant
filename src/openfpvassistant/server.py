@@ -20,7 +20,7 @@ EXPECTED = (
     firmware.FirmwareError, signing.SigningError, account.AccountError, login.LoginError,
     DeviceError, TransportError, OSError,
 )
-MAX_BODY = 4096
+MAX_BODY = 16 * 1024
 
 
 class App:
@@ -51,14 +51,20 @@ class App:
             return {"source": None}
 
     def sign_in(self, values):
-        name, password = values.get("account"), values.get("password")
+        name, password, solved = values.get("account"), values.get("password"), values.get("captcha")
         if not isinstance(name, str) or not isinstance(password, str):
             raise login.LoginError("enter an email address and a password")
+        if solved is not None and not isinstance(solved, str):
+            raise login.LoginError("the captcha result is not valid")
         if self.demo:
             # The demo contacts nobody and forgets what was typed.
             self._demo_signed_in = True
         else:
-            account.sign_in(name, password, self.service)
+            try:
+                account.sign_in(name, password, self.service, solved)
+            except login.CaptchaNeeded as e:
+                # The page keeps the password while the user solves it, then sends both.
+                return {"captcha": e.site_key}
         return self.account()
 
     def sign_out(self):
@@ -188,7 +194,8 @@ def make_server(app, port=0):
             self.send_header(
                 "Content-Security-Policy",
                 "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
-                "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+                "connect-src 'self'; frame-src https://account.djicdn.com; base-uri 'none'; "
+                "form-action 'none'; frame-ancestors 'none'",
             )
             self.end_headers()
             self.wfile.write(body)
