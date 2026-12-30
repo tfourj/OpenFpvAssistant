@@ -44,6 +44,9 @@
   }
   .menu > div button { display: block; width: 100%; padding-left: 30px; text-align: left; position: relative; }
   .menu [aria-pressed="true"]::before { content: "✓"; position: absolute; left: 10px; color: var(--accent); }
+  .menu > div button:has(> .icon) { display: flex; }
+  .menu small { margin-left: auto; padding-left: 14px; font-size: 13px; color: var(--muted); }
+  #account span { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
   .menu hr { margin: 6px 0; border: 0; border-top: 1px solid var(--line); }
   main { padding-top: 14px; padding-bottom: 96px; }
   .head { display: flex; align-items: center; gap: 12px; min-height: 36px; margin-bottom: 14px; }
@@ -192,6 +195,7 @@
     .brand { font-size: 14px; }
     .bar > div { flex-wrap: wrap; }
     .bar .tools { margin-left: auto; }
+    #account span { max-width: 150px; }
     #tasks { right: 16px; bottom: 16px; }
     dialog { padding: 44px 24px 28px; }
   }
@@ -313,6 +317,7 @@ let showLabel = "";
 let installed = null;
 const knownReleases = new Map();
 let accountSource = null;
+let accountEmails = {};
 let activationTurn = 0;
 const closedActivations = new Set();
 
@@ -346,6 +351,8 @@ const icons = {
   done: "M5 12.5l4.5 4.5L19 7",
   failed: "M12 5v9M12 18.5v.5",
   waiting: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8v4l3 2",
+  app: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 20a8 8 0 0 1 16 0",
+  assistant: "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1M3 9.5h18M6 7.2h.1",
   remove: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5",
 };
 
@@ -544,7 +551,7 @@ async function showReading(name, check, current) {
 function confirmActivation(device, found, current) {
   const list = make("dl");
   const rows = [["Serial number", `ends in ${found.serial_end}`], ["Firmware", found.package ?? "Not reported"],
-    ["DJI account", accountNames[found.source]]];
+    ["DJI account", accountEmails[found.source] ?? accountNames[found.source]]];
   for (const [label, value] of rows) {
     list.append(make("div", {}, make("dt", { textContent: label }), make("dd", { textContent: value })));
   }
@@ -987,14 +994,19 @@ function showTasks(open) {
 
 const accountNames = { app: "Signed in here", assistant: "From DJI Assistant 2" };
 
-function showAccount({ source, available = [] }) {
+function showAccount({ source, available = [], names = {} }) {
   accountSource = source;
+  accountEmails = names;
   $("account").hidden = false;
-  const labels = { app: "Signed in ▾", assistant: "DJI Assistant 2 ▾" };
-  $("account").textContent = labels[source] ?? (available.length ? "Choose account ▾" : "Sign in");
+  const label = names[source] ?? { app: "Signed in", assistant: "DJI Assistant 2" }[source];
+  const text = label ?? (available.length ? "Choose account" : "Sign in");
+  const parts = [make("span", { textContent: text }), ...(available.length ? ["▾"] : [])];
+  $("account").replaceChildren(...(source ? [icon(source)] : []), ...parts);
+  $("account").title = source ? accountNames[source] : "";
   $("account").onclick = available.length ? () => showMenu($("account-menu").hidden) : () => openSignIn();
   const items = available.map(name => {
-    const button = make("button", { className: "plain", textContent: accountNames[name] });
+    const button = iconButton(name, names[name] ?? accountNames[name], "plain");
+    if (names[name]) button.append(make("small", { textContent: accountNames[name] }));
     button.setAttribute("aria-pressed", name === source);
     button.onclick = () => changeAccount(`use/${name}`);
     return button;
