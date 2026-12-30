@@ -58,10 +58,10 @@ def test_stops_after_the_files():
 
 
 @pytest.mark.parametrize("data, message", [
-    (b"", "ends too early"), (b"PK" * 100, "not the installer"), (make_installer()[:-2000], "ends too early"),
+    (b"", "ends too early"), (b"PK" * 100, "not the macOS installer"), (make_installer()[:-2000], "ends too early"),
     (make_installer((OTHER, SERVICE)), "does not have"),
     (make_installer(before=b"").replace(b"\x1f\x8b", b"\0\0"), "damaged"),
-    (struct.pack(">4sHHQQI", b"xar!", 28, 1, 1 << 40, 1, 1), "not the installer"),
+    (struct.pack(">4sHHQQI", b"xar!", 28, 1, 1 << 40, 1, 1), "not the macOS installer"),
     (struct.pack(">4sHHQQI", b"xar!", 28, 1, 40, 1, 1) + bytes(40), "contents"),
 ])
 def test_unusable_installers(data, message):
@@ -106,7 +106,7 @@ def without_files(client, tmp_path, readable):
 def test_app_takes_an_installer(without_files):
     client = without_files
     status, body = client("/api/assistant/installer", "POST", b"PK" * 500_000)
-    assert status == 200 and "not the installer" in json.loads(body)["error"]
+    assert status == 200 and "not the macOS installer" in json.loads(body)["error"]
     status, body = client("/api/assistant/installer", "POST", make_installer() + bytes(2_000_000))
     assert (status, json.loads(body)) == (200, {"state": "done", "ready": True, "source": "saved"})
     assert client.app.service == assistant.saved_service()

@@ -1301,7 +1301,8 @@ function showFiles(job) {
   });
   const pick = make("button", { textContent: "Choose .pkg file", onclick: () => picker.click() });
   $("files-body").replaceChildren(
-    line("Firmware, sign in and activation need two files from DJI Assistant 2 for macOS. They are only read."),
+    line("Firmware, sign in and activation need two files from DJI Assistant 2 (Consumer Drones Series) for macOS. "
+      + "They are only read."),
     ...(job.error ? [problem({ message: job.error })] : []), get, pick, picker);
 }
 

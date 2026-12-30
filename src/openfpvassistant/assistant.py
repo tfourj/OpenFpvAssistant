@@ -94,7 +94,7 @@ def _open_payload(package):
     header = package.read(28)
     magic, header_size, _, packed, unpacked, _ = struct.unpack(">4sHHQQI", header)
     if magic != b"xar!" or header_size < 28 or max(packed, unpacked) > MAX_CONTENTS:
-        raise AssistantError("this is not the installer of DJI Assistant 2 for macOS")
+        raise AssistantError("this is not the macOS installer of DJI Assistant 2 (Consumer Drones Series)")
     package.skip(header_size - 28)
     try:
         contents = zlib.decompressobj().decompress(package.read(packed), MAX_CONTENTS)
