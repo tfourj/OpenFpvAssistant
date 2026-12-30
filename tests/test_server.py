@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from openfpvassistant import account, connected, firmware, known, login, server, simulator, update
+from openfpvassistant import account, connected, firmware, known, login, server, signing, simulator, update
 from openfpvassistant.device import DeviceError, DeviceInfo
 from openfpvassistant.server import App
 
