@@ -1,0 +1,138 @@
+"""USB connections to a device: a bulk interface through libusb, or a USB serial port."""
+
+import contextlib
+from dataclasses import dataclass
+
+VENDOR = 0x2CA3
+BAUD_RATE = 115200
+READ_SIZE = 16384
+
+
+class TransportError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Endpoints:
+    interface: int
+    read: int
+    write: int
+
+
+# From DJIUSBEndpointFactory in DJI Assistant 2. Other products use the default.
+DEFAULT_ENDPOINTS = Endpoints(4, 0x85, 0x04)
+ENDPOINTS = {
+    0x1020: Endpoints(0, 0x81, 0x01),
+    0x1021: Endpoints(0, 0x81, 0x01),
+    0x1022: Endpoints(2, 0x82, 0x01),
+    0x1023: Endpoints(1, 0x83, 0x02),
+}
+
+
+@dataclass(frozen=True)
+class Port:
+    kind: str
+    name: str
+    product: int
+    handle: object
+
+    def open(self):
+        return BulkTransport(self.handle) if self.kind == "usb" else SerialTransport(self.name)
+
+
+def find_ports():
+    return _find_bulk() + _find_serial()
+
+
+def _find_bulk():
+    import libusb_package
+    import usb.core
+
+    backend = libusb_package.get_libusb1_backend()
+    if backend is None:
+        raise TransportError("libusb is not available")
+    try:
+        devices = list(usb.core.find(find_all=True, idVendor=VENDOR, backend=backend))
+    except usb.core.USBError as e:
+        raise TransportError(f"cannot list USB devices: {e}")
+    ports = []
+    for device in devices:
+        name = f"usb:{device.bus}:{device.address}"
+        ports.append(Port("usb", name, device.idProduct, device))
+    return ports
+
+
+def _find_serial():
+    from serial.tools import list_ports
+
+    found = [p for p in list_ports.comports() if p.vid == VENDOR]
+    # macOS lists a port twice, the tty one blocks until the device answers.
+    return [Port("serial", p.device, p.pid, None) for p in found if not p.device.startswith("/dev/tty.")]
+
+
+class BulkTransport:
+    def __init__(self, device):
+        import usb.core
+        import usb.util
+
+        self._usb = usb
+        self._device = device
+        self._endpoints = ENDPOINTS.get(device.idProduct, DEFAULT_ENDPOINTS)
+        try:
+            # The active configuration is kept, since changing it would reset the other interfaces.
+            configuration = device.get_active_configuration()
+            interface = usb.util.find_descriptor(
+                configuration, bInterfaceNumber=self._endpoints.interface, bAlternateSetting=0,
+            )
+            addresses = {e.bEndpointAddress for e in interface} if interface is not None else set()
+            if not {self._endpoints.read, self._endpoints.write} <= addresses:
+                raise TransportError(f"product {device.idProduct:#06x} has no known control interface")
+            usb.util.claim_interface(device, self._endpoints.interface)
+        except usb.core.USBError as e:
+            raise TransportError(f"cannot open the USB interface, is another app using it? ({e})")
+
+    def write(self, data):
+        try:
+            self._device.write(self._endpoints.write, data, timeout=1000)
+        except self._usb.core.USBError as e:
+            raise TransportError(f"USB write failed: {e}")
+
+    def read(self, timeout):
+        try:
+            return bytes(self._device.read(self._endpoints.read, READ_SIZE, timeout=max(1, int(timeout * 1000))))
+        except self._usb.core.USBTimeoutError:
+            return b""
+        except self._usb.core.USBError as e:
+            raise TransportError(f"USB read failed: {e}")
+
+    def close(self):
+        with contextlib.suppress(self._usb.core.USBError):
+            self._usb.util.release_interface(self._device, self._endpoints.interface)
+        self._usb.util.dispose_resources(self._device)
+
+
+class SerialTransport:
+    def __init__(self, name):
+        import serial
+
+        self._error = serial.SerialException
+        try:
+            self._port = serial.Serial(name, BAUD_RATE, timeout=0.1, write_timeout=1)
+        except (serial.SerialException, OSError) as e:
+            raise TransportError(f"cannot open {name}: {e}")
+
+    def write(self, data):
+        try:
+            self._port.write(data)
+        except (self._error, OSError) as e:
+            raise TransportError(f"serial write failed: {e}")
+
+    def read(self, timeout):
+        try:
+            self._port.timeout = timeout
+            return self._port.read(max(1, self._port.in_waiting))
+        except (self._error, OSError) as e:
+            raise TransportError(f"serial read failed: {e}")
+
+    def close(self):
+        self._port.close()
