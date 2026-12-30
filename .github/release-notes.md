@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/tfourj/OpenFpvAssistant/TAG/src/openfpvassistant/web/icon.svg" width="150" alt="OpenFpvAssistant icon"><br>
+  <img src="https://github.com/tfourj/OpenFpvAssistant/raw/TAG/src/openfpvassistant/web/icon.svg" width="150" alt="OpenFpvAssistant icon"><br>
   <strong>OpenFpvAssistant</strong><br>
   <em>
     Open source alternative to DJI Assistant 2 (Consumer Drones Series) for FPV goggles and air units
