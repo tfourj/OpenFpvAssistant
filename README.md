@@ -30,7 +30,7 @@ trademarks of their owner and are used here only to say what the app works with.
 | System | State |
 |---|---|
 | macOS | ✅ |
-| Windows, Linux | ❓ Needs files from the macOS version of DJI Assistant 2 |
+| Windows, Linux | ❓ |
 
 The app only sends the read requests in `device.py` to a real device, except for three commands. `activate --blocks`
 sends the device your DJI user ID once, shows what it answers and stops. `activate` also sends the serial number,
@@ -51,15 +51,16 @@ python3 -m venv .venv
 
 On Windows, use `.venv\Scripts\` instead of `.venv/bin/`.
 
-Firmware, sign in and activation need a file from the macOS version of DJI Assistant 2, version 2.1.43.0. If the app is
-not in Applications, or you use Windows or Linux, copy `Contents/MacOS/DJIService` out of it and point to the copy.
-Activation also needs `Contents/MacOS/DJIServices/libDJIGlsService.dylib` in the same folder.
+Firmware, sign in and activation need two files from the macOS version of DJI Assistant 2, version 2.1.43.0, also on
+Windows and Linux. If it is not in Applications, the app window asks for them. It can take them out of the installer on
+DJI's server or a `.pkg` you already have, and keeps only those two. To use a copy from somewhere else, point to
+`DJIService`, with `libDJIGlsService.dylib` in the same folder.
 
 ```sh
 export OPENFPV_SERVICE=path/to/DJIService
 ```
 
-The app reads the value DJI's server checks requests with from that file. The value is never shown or saved, and it is
+The app reads the values DJI's servers check requests with from those files. The values are never shown, and they are
 not in this repo. Firmware requests send no login or serial number.
 
 ## Use
@@ -106,6 +107,20 @@ which survives a crash. Older entries are in `log.txt.old`, and each file stays 
 | macOS | `~/Library/Application Support/OpenFpvAssistant` |
 | Windows | `%APPDATA%\OpenFpvAssistant` |
 | Linux | `~/.config/OpenFpvAssistant` |
+
+## Build
+
+`.github/workflows/build.yml` builds the app for macOS on Apple Silicon, Windows and Linux. Start it under **Actions**,
+or push a tag like `v0.1.0` to also get a draft release. To build on your own system:
+
+```sh
+.venv/bin/pip install -e '.[package]'
+.venv/bin/pyinstaller packaging/app.spec          # on Linux, install 'pywebview[pyside6]' first
+packaging/make_dmg.sh dist OpenFpvAssistant.dmg   # only on macOS
+```
+
+The builds are not signed by Apple or Microsoft, so the system warns on the first start. On macOS, allow the app under
+**System Settings > Privacy & Security**.
 
 ## Legal
 

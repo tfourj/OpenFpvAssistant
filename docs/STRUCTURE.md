@@ -17,6 +17,7 @@
 | `src/openfpvassistant/login.py` | Signs in to a DJI account |
 | `src/openfpvassistant/aes.py` | AES decryption for those settings |
 | `src/openfpvassistant/signing.py` | Reads the signing values from an installed DJI Assistant 2 |
+| `src/openfpvassistant/assistant.py` | Finds the files needed from DJI Assistant 2, or takes them out of its installer |
 | `src/openfpvassistant/firmware.py` | Version list, signed config and checked downloads |
 | `src/openfpvassistant/log.py` | Recent messages, requests and errors for the Logs view and the saved log file |
 | `src/openfpvassistant/cache.py` | Keeps DJI's version lists and configs for the app window |
@@ -28,5 +29,7 @@
 | `src/openfpvassistant/web/icon.png` | The same icon as the window uses it |
 | `src/openfpvassistant/cli.py` | Commands |
 | `src/openfpvassistant/simulator.py` | Pretend devices and activation server for tests and `--demo` |
+| `packaging/` | Builds and checks the app for macOS, Windows and Linux |
+| `.github/workflows/build.yml` | Builds all three on GitHub |
 | `docs/protocol.md` | What was traced in DJI Assistant 2 |
 | `tests/` | Tests, run without a device or network |
