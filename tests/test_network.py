@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from openfpvassistant import rndis, tcp
-from openfpvassistant.ftp import Ftp
+from openfpvassistant.ftp import Ftp, FtpError
 from openfpvassistant.tcp import ACK, ARP, FIN, IPV4, RST, SYN, Host
 from openfpvassistant.transport import TransportError
 
@@ -169,6 +169,16 @@ def test_upload_over_the_network(loss):
     client.close()
     assert bytes(network.data.got) == data
     assert network.control.finished
+
+
+def test_upload_name_and_login_are_checked():
+    client = Ftp(Host(PretendFtp(0.0)))
+    with pytest.raises(FtpError):
+        client.login("demo\r\nSTOR x", "demo")
+    client.login("demo", "demo")
+    for name in ("../x", "/x", "a\r\nDELE b", ""):
+        with pytest.raises(FtpError):
+            client.upload(name, io.BytesIO(b""), 0)
 
 
 def test_closed_port_and_silent_goggles():

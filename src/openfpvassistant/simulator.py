@@ -5,15 +5,12 @@ import hashlib
 import hmac
 import json
 import os
-import socket
 import struct
-import tarfile
-from io import BytesIO
+import time
 from urllib.parse import parse_qs
 
 from . import activation
 from .duml import IS_REPLY, Address, Decoder, Packet
-from .tcp import GOGGLES_IP
 from .transport import TransportError
 
 ANY = Address(0x1F)
@@ -27,8 +24,8 @@ NONCE = b"\0" * 16
 BLOCK_MODULES = (4, 5)
 REFUSED = b"\xe0"
 BATTERY_LOW = b"\xcc"
-UPDATE_NAME = "update.tar"
-FTP_LOGIN = "demo", "demo password"
+BLOCK_SIZE = 900
+WINDOW = 64
 
 # Made up. DJI's keys and the inside of its blocks are not known here.
 SERVER_KEY = b"demo server key"
@@ -60,8 +57,14 @@ class SimulatedGoggles:
         # Percentages to report, then the reason the update ends with.
         self.update_plan = [(3, 0), (3, 40), (3, 80), (4, 1)]
         self.update_state = "idle"
-        self.update_file = None
         self.update_size = 0
+        self.update_files = {}
+        # Tells for every arriving block if it gets lost, and after how many the cable is pulled.
+        self.lose = lambda number: False
+        self.blocks_left = None
+        self.report_every = 0.1
+        self._file = None
+        self._next_report = 0.0
         self.restarted = False
         self.reporting = False
         if not activated:
@@ -76,6 +79,9 @@ class SimulatedGoggles:
         for packet in self._decoder.feed(data):
             self.received.append(packet)
             if packet.is_reply:
+                continue
+            if (packet.command_set, packet.command, packet.payload[:1]) == (0, 0x2A, b"\4"):
+                self._store(packet.payload)
                 continue
             payload, pushes = self._answer(packet), []
             if packet.command == 0x32 and payload == b"\0" and packet.payload[0] == activation.USER_INFO:
@@ -111,17 +117,22 @@ class SimulatedGoggles:
         if command == 0x07 and len(payload) == 9 and self.update_state != "installing":
             if self.battery_low:
                 return BATTERY_LOW
-            self.update_state, self.update_file = "entered", None
+            self.update_state, self.update_files, self._file = "entered", {}, None
             return b"\0\2\0"
         if command == 0x08 and len(payload) == 13 and self.update_state == "entered":
-            self.update_size, flags = struct.unpack_from("<I6xH", payload, 1)
-            if flags != 0x0402:
+            self.update_size, chosen, package_type = struct.unpack_from("<QHB", payload, 1)
+            if (chosen, package_type) != (2, 1):
                 return REFUSED
             self.update_state = "waiting"
-            return b"\0" + socket.inet_aton(GOGGLES_IP) + b"\0\0" + UPDATE_NAME.encode().ljust(64, b"\0")
+            return b"\0"
+        if command == 0x2A and self.update_state == "waiting":
+            return self._start_file(payload) if payload[0] == 1 else self._end_file(payload)
         if command == 0x0A and self.update_state == "waiting":
-            file = self.update_file or b""
-            if len(file) != self.update_size or payload != b"\0" + hashlib.md5(file).digest():
+            # Real ones may not check the size. The first file has to be the config, which names the others.
+            names = list(self.update_files)
+            if payload != bytes(17) or sum(map(len, self.update_files.values())) != self.update_size:
+                return REFUSED
+            if not names or not names[0].endswith(".cfg.sig"):
                 return REFUSED
             self.update_state = "installing"
             self.reporting = True
@@ -134,6 +145,40 @@ class SimulatedGoggles:
             self.update_state = "idle"
             return b"\0"
         return REFUSED
+
+    def _start_file(self, payload):
+        size, length = struct.unpack_from("<IB", payload, 1)
+        name = payload[6:6 + length]
+        if len(payload) != length + 8 or name[-1:] != b"\0" or payload[-2:] != b"\0\0":
+            return REFUSED
+        self._file = _IncomingFile(name[:-1].decode(), size)
+        return struct.pack("<BHHBB", 0, BLOCK_SIZE, WINDOW, 1, 0)
+
+    def _store(self, payload):
+        if self.blocks_left == 0:
+            raise TransportError("USB write failed: no such device")
+        if self.blocks_left is not None:
+            self.blocks_left -= 1
+        number = struct.unpack_from("<I", payload, 1)[0]
+        if self._file and not self.lose(number):
+            self._file.store(number, payload[5:])
+
+    def _end_file(self, payload):
+        file = self._file
+        if not file or file.missing or payload != b"\3" + hashlib.md5(file.data).digest():
+            return REFUSED
+        if len(file.data) != file.size:
+            return REFUSED
+        self.update_files[file.name] = bytes(file.data)
+        self._file = None
+        return b"\0"
+
+    def _report_file(self):
+        """Tell how far the file got, as real ones do ten times a second."""
+        self._next_report = time.monotonic() + self.report_every
+        self._pushes = self._pushes % 0xFFFF + 1
+        payload = self._file.report()
+        self._replies.append(Packet(SYSTEM, PC, self._pushes, IS_REPLY, 0, 0x2A, payload).pack())
 
     def _report(self):
         """Queue the next progress report. The last one repeats until the computer stops the reports."""
@@ -148,8 +193,7 @@ class SimulatedGoggles:
 
     def _packed_version(self):
         """Take the new version from the file name of the goggles' own module."""
-        with tarfile.open(fileobj=BytesIO(self.update_file)) as tar:
-            names = [name for name in tar.getnames() if "_2805_v" in name]
+        names = [name for name in self.update_files if "_2805_v" in name]
         if not names:
             return self.version
         parts = names[0].split("_2805_v")[1].split("_")[0].split(".")
@@ -183,12 +227,57 @@ class SimulatedGoggles:
         return REFUSED
 
     def read(self, timeout):
+        if not self._replies and self._file:
+            wait = self._next_report - time.monotonic()
+            if wait > timeout:
+                time.sleep(timeout)
+                return b""
+            time.sleep(max(0.0, wait))
+            self._report_file()
         if not self._replies and self.reporting:
             self._report()
         return self._replies.pop(0) if self._replies else b""
 
     def close(self):
         pass
+
+
+class _IncomingFile:
+    """Keeps blocks like the real ones: in order, with room for one window after the first missing block."""
+
+    def __init__(self, name, size):
+        self.name, self.size = name, size
+        self.data = bytearray()
+        self.newest = -1
+        self.missing = set()
+        self.failed = False
+        self._waiting = {}
+
+    def store(self, number, data):
+        last, short = divmod(self.size - 1, BLOCK_SIZE)
+        following = len(self.data) // BLOCK_SIZE
+        if number > last or len(data) != (short + 1 if number == last else BLOCK_SIZE):
+            self.failed = True
+        elif len(self.data) < self.size and number >= following + WINDOW:
+            self.failed = True
+        elif number > self.newest or number in self.missing:
+            self.missing.update(range(self.newest + 1, number))
+            self.missing.discard(number)
+            self.newest = max(self.newest, number)
+            self._waiting[number] = data
+            while following in self._waiting:
+                self.data += self._waiting.pop(following)
+                following += 1
+
+    def report(self):
+        gaps = []
+        for number in sorted(self.missing):
+            if gaps and sum(gaps[-1]) == number:
+                gaps[-1][1] += 1
+            else:
+                gaps.append([number, 1])
+        gaps = b"".join(struct.pack("<II", *gap) for gap in gaps[:100])
+        return struct.pack("<Bi", int(self.failed), self.newest) + gaps
 
 
 class SimulatedServer:
@@ -233,90 +322,3 @@ def write_version(folder, product="zv902"):
     struct.pack_into("<5I", raw, 8, len(raw), 0, 0xE0, 0, len(body))
     with open(os.path.join(folder, f"{product}.cfg.sig"), "wb") as f:
         f.write(raw)
-
-
-class SimulatedNetwork:
-    """The FTP server of the pretend goggles, with the replies the real program has."""
-
-    DATA_PORT = 40001
-
-    def __init__(self, goggles, login=FTP_LOGIN):
-        self.goggles = goggles
-        self.login = login
-        # Bytes after which the cable is pulled, None for never.
-        self.break_after = None
-        self.connections = 0
-
-    def connect(self, port, timeout=5.0):
-        self.connections += 1
-        if port == 21:
-            self._control = _FtpControl(self)
-            return self._control
-        if port == self.DATA_PORT and self._control.passive:
-            self._control.data = _FtpData(self)
-            return self._control.data
-        raise TransportError(f"port {port} of the goggles refused the connection")
-
-
-class _FtpData:
-    def __init__(self, network):
-        self._network = network
-        self.received = bytearray()
-        self.closed = False
-
-    def send(self, data):
-        self.received += data
-        limit = self._network.break_after
-        if limit is not None and len(self.received) > limit:
-            raise TransportError("USB network write failed: no such device")
-
-    def close(self):
-        self.closed = True
-
-
-class _FtpControl:
-    def __init__(self, network):
-        self._network = network
-        self._replies = [b"220 Hello!\r\n"]
-        self._user = None
-        self._logged_in = False
-        self._name = None
-        self.passive = False
-        self.data = None
-
-    def send(self, data):
-        command, _, value = data.decode().rstrip("\r\n").partition(" ")
-        self._replies.append(self._answer(command, value).encode() + b"\r\n")
-
-    def _answer(self, command, value):
-        if command == "USER":
-            self._user = value
-            return "331 Please specify password"
-        if command == "PASS":
-            self._logged_in = (self._user, value) == self._network.login
-            return "230 OK" if self._logged_in else "530 Login failed"
-        if not self._logged_in:
-            return "530 Login with USER and PASS"
-        if command == "TYPE":
-            return "200 OK"
-        if command == "PASV":
-            self.passive = True
-            port = SimulatedNetwork.DATA_PORT
-            return f"227 PASV ok ({GOGGLES_IP.replace('.', ',')},{port >> 8},{port & 0xFF})"
-        if command == "STOR" and self.data:
-            self._name = value
-            return "150 Ready"
-        return "502 Invalid command"
-
-    def receive(self, timeout=5.0):
-        if not self._replies and self._name and self.data.closed:
-            if self._name == UPDATE_NAME:
-                self._network.goggles.update_file = bytes(self.data.received)
-            self._name = None
-            self._replies.append(b"226 OK\r\n")
-        if not self._replies:
-            raise TransportError("the goggles sent nothing in time")
-        return self._replies.pop(0)
-
-    def close(self):
-        pass

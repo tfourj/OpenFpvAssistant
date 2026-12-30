@@ -1,14 +1,15 @@
 import hashlib
-import io
 import os
-import tarfile
+import random
+import struct
 
 import pytest
 
-from openfpvassistant import ftp, simulator, update
+from openfpvassistant import log, simulator, update
 from openfpvassistant.cli import main
 from openfpvassistant.device import Device
-from openfpvassistant.simulator import FTP_LOGIN, SimulatedGoggles, SimulatedNetwork
+from openfpvassistant.duml import IS_REPLY, NEEDS_REPLY, Packet
+from openfpvassistant.simulator import SimulatedGoggles
 from openfpvassistant.update import Installer, UpdateError
 
 NEW = "zv902_2805_v10.00.69.07_20261217.pro.fw.sig"
@@ -23,34 +24,71 @@ def folder(tmp_path):
 
 
 @pytest.fixture
-def package(folder, tmp_path):
-    return update.build_package(folder, tmp_path / "package.tar")
+def package(folder):
+    return update.load_package(folder)
 
 
 @pytest.fixture
 def goggles():
-    return SimulatedGoggles()
+    goggles = SimulatedGoggles()
+    goggles.report_every = 0.002
+    return goggles
 
 
 def commands(goggles):
-    return [packet.command for packet in goggles.received if packet.command not in (0x01, 0x32)]
+    """List the update commands without the blocks, the start and end of a file as 0x2A and their action."""
+    packets = [packet for packet in goggles.received if packet.command not in (0x01, 0x32)]
+    return [
+        (packet.command, packet.payload[0]) if packet.command == 0x2A else packet.command
+        for packet in packets if (packet.command, packet.payload[0]) != (0x2A, 4)
+    ]
 
 
-def install(goggles, package, network=None, login=FTP_LOGIN, **options):
+FILES = [(0x2A, 1), (0x2A, 3)] * 3
+
+
+def install(goggles, package, stall=0.3, **options):
     steps = []
-    network = network or SimulatedNetwork(goggles)
-    installer = Installer(goggles, network, login, silence=0.05)
+    installer = Installer(goggles, silence=0.05, stall=stall)
     installer.install(package, progress=lambda text, percent: steps.append((text, percent)), **options)
     return steps
 
 
 def test_messages_have_the_traced_layout():
     assert update.build_enter() == bytes.fromhex("000400000000000000")
-    assert update.build_prepare(0x01020304) == bytes.fromhex("00040302010000000000000204")
-    assert update.build_verify(b"m" * 16) == b"\0" + b"m" * 16
+    assert update.build_prepare(0x01020304, 1) == bytes.fromhex("00" "0403020100000000" "0200" "01" "00")
+    assert update.build_start(0x01020304, "a.sig") == bytes.fromhex("01" "04030201" "06") + b"a.sig" + b"\0" * 3
+    assert update.build_block(5, b"data") == bytes.fromhex("0405000000") + b"data"
+    assert update.build_end(b"m" * 16) == b"\3" + b"m" * 16
+    assert update.build_verify() == b"\0" * 17
     assert update.build_reboot() == bytes.fromhex("0101e8030000") + b"\0" * 8
-    reply = b"\0" + bytes([192, 168, 60, 2]) + b"\0\0" + b"update.tar".ljust(64, b"\0")
-    assert update.parse_prepare(reply) == ("192.168.60.2", 0, "update.tar")
+
+
+def test_replies_have_the_traced_layout():
+    # The first is what a Goggles N3 answered.
+    assert update.parse_enter(bytes.fromhex("000200")) == 1
+    assert update.parse_enter(bytes.fromhex("00030002")) == 2
+    for reply in ("000100", "000400", "00020003", "00"):
+        with pytest.raises(UpdateError):
+            update.parse_enter(bytes.fromhex(reply))
+    assert update.parse_start(bytes.fromhex("00840340000100")) == (900, 64)
+    for reply in ("00000040000100", "00840300000100", "00ff0f40000100", "0084"):
+        with pytest.raises(UpdateError):
+            update.parse_start(bytes.fromhex(reply))
+
+
+def test_transfer_report_layout():
+    assert update.parse_transfer(bytes.fromhex("00ffffffff")) == update.Transfer(-1, ())
+    report = bytes.fromhex("00" "0a000000" "0200000003000000" "0800000001000000")
+    assert update.parse_transfer(report) == update.Transfer(10, ((2, 3), (8, 1)))
+    with pytest.raises(UpdateError, match="code 0x05"):
+        update.parse_transfer(bytes.fromhex("05ffffffff"))
+
+    def reply(size, flags=IS_REPLY):
+        return Packet(simulator.SYSTEM, simulator.PC, 1, flags, 0, 0x2A, bytes(size))
+
+    assert [size for size in range(32) if update.is_transfer(reply(size))] == [5, 13, 21, 29]
+    assert not update.is_transfer(reply(5, NEEDS_REPLY))
 
 
 def test_report_layout():
@@ -63,39 +101,87 @@ def test_report_layout():
         update.parse_report(bytes.fromhex("032a02bc01"))
 
 
-def test_package_holds_config_and_modules(package, folder):
-    with tarfile.open(package.path) as tar:
-        assert tar.getnames() == ["zv902.cfg.sig", OTHER, NEW]
-        assert tar.extractfile(NEW).read() == (folder / NEW).read_bytes()
-    assert package.md5 == hashlib.md5(open(package.path, "rb").read()).digest()
+def test_package_lists_config_first(package, folder):
+    assert [file.name for file in package.files] == ["zv902.cfg.sig", NEW, OTHER]
+    for file in package.files:
+        data = (folder / file.name).read_bytes()
+        assert (file.size, file.md5) == (len(data), hashlib.md5(data).digest())
     assert (package.product, package.version) == ("zv902", "01.00.1700")
 
 
-def test_damaged_or_missing_module_is_not_packed(folder, tmp_path):
+def test_damaged_or_missing_module_is_not_sent(folder):
     (folder / OTHER).write_bytes(b"dem0" * 100)
     with pytest.raises(UpdateError, match="does not match"):
-        update.build_package(folder, tmp_path / "a.tar")
+        update.load_package(folder)
     os.remove(folder / OTHER)
     with pytest.raises(UpdateError, match="missing"):
-        update.build_package(folder, tmp_path / "a.tar")
-    assert not (tmp_path / "a.tar").exists()
+        update.load_package(folder)
 
 
-def test_install(goggles, package):
+def test_install(goggles, package, folder):
     steps = install(goggles, package, serial="DEMO0000000000")
-    assert commands(goggles) == [0x07, 0x08, 0x0A, 0x41, 0x0B]
+    assert commands(goggles) == [0x07, 0x08, *FILES, 0x0A, 0x41, 0x0B]
+    assert goggles.update_files == {file.name: (folder / file.name).read_bytes() for file in package.files}
     assert goggles.restarted
     assert Device(goggles).info().firmware == "10.00.69.07"
     assert [percent for text, percent in steps if text.startswith("Installing")] == [0, 40, 80]
-    assert ("Uploading", 100) in steps
+    sent = [percent for text, percent in steps if text == "Sending"]
+    assert sent == sorted(sent) and sent[-1] == 100
 
 
-@pytest.mark.parametrize("login", [("demo", "wrong"), ("", "")])
-def test_refused_login_changes_nothing(goggles, package, login):
-    with pytest.raises(UpdateError, match="refused the login") as e:
-        install(goggles, package, login=login)
-    assert not e.value.started
-    assert commands(goggles) == []
+@pytest.mark.parametrize("loss", [0.02, 0.3])
+def test_lost_blocks_are_sent_again(goggles, package, folder, loss):
+    chance = random.Random(4)
+    goggles.lose = lambda number: chance.random() < loss
+    install(goggles, package, stall=2.0)
+    assert goggles.update_files[NEW] == (folder / NEW).read_bytes()
+    assert goggles.restarted
+
+
+def test_lost_end_is_sent_again(goggles, package):
+    lost = []
+
+    def lose(number):
+        # The goggles can't tell that the last blocks are missing, since nothing newer arrives.
+        if number < 240 or number in lost:
+            return False
+        lost.append(number)
+        return True
+
+    goggles.lose = lose
+    install(goggles, package)
+    assert 244 in lost and goggles.restarted
+
+
+def test_blocks_that_never_arrive(goggles, package):
+    goggles.lose = lambda number: number == 100
+    with pytest.raises(UpdateError, match="stopped taking.*nothing was installed") as e:
+        install(goggles, package)
+    assert not e.value.started and 0x0A not in commands(goggles)
+    # Only one window after the missing block may be sent.
+    numbers = [struct.unpack_from("<I", p.payload, 1)[0] for p in goggles.received if p.payload[:1] == b"\4"]
+    assert max(numbers) == 100 + simulator.WINDOW - 1
+
+
+def test_late_report_about_another_file(goggles, package, monkeypatch):
+    start = goggles._start_file
+
+    def late(payload):
+        reply = start(payload)
+        old = struct.pack("<Bi", 0, 10_000)
+        goggles._replies.append(Packet(simulator.SYSTEM, simulator.PC, 9, IS_REPLY, 0, 0x2A, old).pack())
+        return reply
+
+    monkeypatch.setattr(goggles, "_start_file", late)
+    install(goggles, package)
+    assert goggles.restarted
+
+
+def test_blocks_are_not_logged(goggles, package):
+    log.clear()
+    install(goggles, package)
+    lines = [entry["text"] for entry in log.entries()]
+    assert f"sent {NEW}" in lines and len(lines) < 60
 
 
 def test_wrong_goggles_are_refused(goggles, package):
@@ -114,37 +200,49 @@ def test_low_battery(goggles, package):
     assert not e.value.started and commands(goggles) == [0x07]
 
 
-def test_cable_pulled_during_upload(goggles, package):
-    network = SimulatedNetwork(goggles)
-    network.break_after = 70_000
-    with pytest.raises(UpdateError, match="nothing was installed") as e:
-        install(goggles, package, network)
-    assert not e.value.started
-    assert commands(goggles) == [0x07, 0x08]
+def test_cable_pulled_while_sending(goggles, package):
+    goggles.blocks_left = 70
+    with pytest.raises(UpdateError, match="no such device, nothing was installed") as e:
+        install(goggles, package)
+    assert not e.value.started and 0x0A not in commands(goggles)
     # Trying again after that works.
-    network.break_after = None
-    install(goggles, package, network)
+    goggles.blocks_left = None
+    install(goggles, package)
     assert goggles.restarted
 
 
-def test_damaged_upload_is_not_installed(goggles, package, monkeypatch):
-    def damage(self, data):
-        self.received += data[:-1] + bytes([data[-1] ^ 1])
-
-    monkeypatch.setattr(simulator._FtpData, "send", damage)
-    with pytest.raises(UpdateError, match="did not accept the package"):
+def test_file_damaged_on_the_way(goggles, package, monkeypatch):
+    store = simulator._IncomingFile.store
+    monkeypatch.setattr(
+        simulator._IncomingFile, "store",
+        lambda self, number, data: store(self, number, data[:-1] + bytes([data[-1] ^ (number == 3)])),
+    )
+    with pytest.raises(UpdateError, match=f"{NEW} did not arrive whole.*nothing was installed") as e:
         install(goggles, package)
-    assert goggles.update_state == "waiting" and not goggles.restarted
+    assert not e.value.started and 0x0A not in commands(goggles)
 
 
-def test_package_changed_after_check(goggles, package):
-    data = bytearray(open(package.path, "rb").read())
+def test_file_changed_after_check(goggles, package, folder):
+    data = bytearray((folder / NEW).read_bytes())
     data[-2000] ^= 1
-    with open(package.path, "wb") as f:
-        f.write(data)
-    with pytest.raises(UpdateError, match="changed during the upload"):
+    (folder / NEW).write_bytes(data)
+    with pytest.raises(UpdateError, match="did not arrive whole"):
         install(goggles, package)
-    assert commands(goggles) == [0x07, 0x08]
+    (folder / NEW).write_bytes(data[:-2000])
+    with pytest.raises(UpdateError, match="changed while it was sent"):
+        install(goggles, package)
+    assert 0x0A not in commands(goggles)
+
+
+def test_goggles_without_packets(goggles, package, monkeypatch):
+    answer = goggles._answer_update
+    monkeypatch.setattr(
+        goggles, "_answer_update",
+        lambda command, payload: b"\0\1\0" if command == 0x07 else answer(command, payload),
+    )
+    with pytest.raises(UpdateError, match="do not take updates as packets, restart them"):
+        install(goggles, package)
+    assert commands(goggles) == [0x07]
 
 
 @pytest.mark.parametrize("reason, text", [(3, "wrong signature"), (9, "not allowed"), (77, "reason 77")])
@@ -163,30 +261,12 @@ def test_goggles_that_go_silent(goggles, package, monkeypatch):
     assert e.value.started and not goggles.restarted
 
 
-def test_unexpected_upload_address(goggles, package, monkeypatch):
-    monkeypatch.setattr(simulator, "GOGGLES_IP", "10.0.0.1")
-    with pytest.raises(UpdateError, match="unexpected place"):
-        install(goggles, package)
-
-
-def test_real_goggles_are_refused(goggles, package):
+def test_real_goggles_are_refused():
     class Other(SimulatedGoggles):
         pass
 
     with pytest.raises(TypeError):
-        Installer(Other(), SimulatedNetwork(goggles), FTP_LOGIN)
-    with pytest.raises(TypeError):
-        Installer(goggles, object(), FTP_LOGIN)
-
-
-def test_upload_name_and_login_are_checked(goggles):
-    connection = ftp.Ftp(SimulatedNetwork(goggles))
-    with pytest.raises(ftp.FtpError):
-        connection.login("demo\r\nSTOR x", "demo")
-    connection.login(*FTP_LOGIN)
-    for name in ("../x", "/x", "a\r\nDELE b", ""):
-        with pytest.raises(ftp.FtpError):
-            connection.upload(name, io.BytesIO(b""), 0)
+        Installer(Other())
 
 
 def test_command_only_runs_on_pretend_goggles(capsys):

@@ -1,27 +1,27 @@
 """Installs firmware on pretend goggles. It refuses real ones until this was tried further."""
 
 import contextlib
-import hashlib
 import os
-import socket
 import struct
-import tarfile
 import time
 from dataclasses import dataclass
 
-from . import firmware
-from .device import MODULES, Device, DeviceError
-from .duml import NEEDS_REPLY
-from .ftp import Ftp, FtpError
-from .simulator import SimulatedGoggles, SimulatedNetwork
-from .tcp import GOGGLES_IP
+from . import firmware, log
+from .device import MODULES, PC, Device, DeviceError
+from .duml import MAX_LENGTH, NEEDS_REPLY, OVERHEAD, Packet
+from .simulator import SimulatedGoggles
 from .transport import TransportError
 
-ENTER, PREPARE, VERIFY, REBOOT, CONTROL, STATUS = 0x07, 0x08, 0x0A, 0x0B, 0x41, 0x42
+ENTER, PREPARE, VERIFY, REBOOT, TRANSFER, CONTROL, STATUS = 0x07, 0x08, 0x0A, 0x0B, 0x2A, 0x41, 0x42
 # What Assistant sends for a normal update. It uses 5 to force one.
 MODE = 4
-FTP_WORKS = 0x02
-USE_FTP_AND_TAR = 0x0002 | 0x0400
+USE_PACKETS = 2
+# Package type 3 is one tar. All others are the signed config and then every module on its own.
+ONE_TAR = 3
+START_FILE, END_FILE, BLOCK = 1, 3, 4
+# The action and the block number come before the data.
+MAX_BLOCK = MAX_LENGTH - OVERHEAD - 5
+READ_EVERY = 32
 STOP_REPORTS = 4
 UPGRADING, FINISHED, REBOOTING = 3, 4, 6
 SUCCESS = (1, 25)
@@ -51,12 +51,30 @@ class UpdateError(Exception):
 
 
 @dataclass(frozen=True)
-class Package:
+class File:
     path: str
+    name: str
     size: int
     md5: bytes
+
+
+@dataclass(frozen=True)
+class Package:
+    files: tuple
     product: str
     version: str
+
+    @property
+    def size(self):
+        return sum(file.size for file in self.files)
+
+
+@dataclass(frozen=True)
+class Transfer:
+    """How far a file got. gaps lists the missing blocks before the newest one as (first, count)."""
+
+    newest: int
+    gaps: tuple
 
 
 @dataclass(frozen=True)
@@ -78,62 +96,91 @@ class Report:
     modules: tuple
 
 
-def build_package(folder, path):
-    """Pack a downloaded version into one tar after checking every module again."""
+def load_package(folder):
+    """List the files of a downloaded version in the order they are sent, after checking each one again."""
     configs = [name for name in os.listdir(folder) if name.endswith(".cfg.sig")]
     if len(configs) != 1:
         raise UpdateError("the folder has no signed config, or more than one")
-    with open(os.path.join(folder, configs[0]), "rb") as f:
+    path = os.path.join(folder, configs[0])
+    with open(path, "rb") as f:
         config = firmware.parse_config(f.read())
     if configs[0] != f"{config.product}.cfg.sig" or not config.modules:
         raise UpdateError("the signed config is not complete")
-    names = [configs[0]]
-    for module in sorted(config.modules.values(), key=lambda m: m.id):
-        file = os.path.join(folder, module.file)
-        if not os.path.isfile(file):
+    files = [File(path, configs[0], os.path.getsize(path), bytes.fromhex(firmware.file_md5(path)))]
+    for module in config.modules.values():
+        path = os.path.join(folder, module.file)
+        if not os.path.isfile(path):
             raise UpdateError(f"{module.file} is missing, download this version again")
-        if os.path.getsize(file) != module.size or firmware.file_md5(file) != module.md5:
+        if os.path.getsize(path) != module.size or firmware.file_md5(path) != module.md5:
             raise UpdateError(f"{module.file} does not match the signed config, download this version again")
-        names.append(module.file)
-
-    def plain(info):
-        info.uid = info.gid = info.mtime = 0
-        info.uname = info.gname = ""
-        info.mode = 0o644
-        return info
-
-    with tarfile.open(path, "w", format=tarfile.USTAR_FORMAT) as tar:
-        for name in names:
-            tar.add(os.path.join(folder, name), name, recursive=False, filter=plain)
-    size = os.path.getsize(path)
-    if size > 0xFFFFFFFF:
-        raise UpdateError("the package is too large")
-    return Package(path, size, bytes.fromhex(firmware.file_md5(path)), config.product, config.version)
+        files.append(File(path, module.file, module.size, bytes.fromhex(module.md5)))
+    if any(not 0 < file.size <= 0xFFFFFFFF for file in files):
+        raise UpdateError("a file is empty or too large")
+    return Package(tuple(files), config.product, config.version)
 
 
 def build_enter():
     return bytes([0, MODE]) + b"\0" * 7
 
 
-def build_prepare(size):
-    return struct.pack("<BI6xH", 0, size, USE_FTP_AND_TAR)
+def build_prepare(size, package_type):
+    return struct.pack("<BQHBx", 0, size, USE_PACKETS, package_type)
 
 
-def build_verify(md5):
-    return b"\0" + md5
+def build_start(size, name):
+    name = name.encode("ascii")
+    return struct.pack("<BIB", START_FILE, size, len(name) + 1) + name + b"\0" * 3
+
+
+def build_block(number, data):
+    return struct.pack("<BI", BLOCK, number) + data
+
+
+def build_end(md5):
+    return bytes([END_FILE]) + md5
+
+
+def build_verify():
+    # Assistant leaves the MD5 empty when files are sent on their own, each was checked already.
+    return bytes(17)
 
 
 def build_reboot():
     return struct.pack("<BBI8x", 1, 1, 1000)
 
 
-def parse_prepare(payload):
-    """Return the IP address, port and file name to upload to."""
-    if len(payload) < 8:
-        raise UpdateError("the goggles gave no place for the upload")
-    name = payload[7:].split(b"\0")[0].decode("ascii", "replace")
-    port = struct.unpack_from("<H", payload, 5)[0]
-    return socket.inet_ntoa(payload[1:5]), port, name
+def parse_enter(payload):
+    """Return the package type, once packets are known to work."""
+    if len(payload) < 3 or not payload[1] & USE_PACKETS:
+        raise UpdateError("the goggles do not take updates as packets")
+    package_type = payload[3] if len(payload) > 3 else 1
+    if package_type == ONE_TAR:
+        raise UpdateError("the goggles want the update as one file, which is not supported yet")
+    return package_type
+
+
+def parse_start(payload):
+    """Return the block size and how many blocks may be on their way at once."""
+    if len(payload) < 5:
+        raise UpdateError("the goggles gave no block size")
+    block, window = struct.unpack_from("<HH", payload, 1)
+    if not 0 < block <= MAX_BLOCK or not window:
+        raise UpdateError(f"the goggles want blocks of {block} bytes and {window} at once, which cannot work")
+    return block, window
+
+
+def is_transfer(packet):
+    """Tell reports about a file from the replies to its start and end, which have other lengths."""
+    return (packet.command_set, packet.command) == (0, TRANSFER) and packet.is_reply \
+        and len(packet.payload) >= 5 and (len(packet.payload) - 5) % 8 == 0
+
+
+def parse_transfer(payload):
+    if payload[0]:
+        raise UpdateError(f"the goggles could not store a block, code {payload[0]:#04x}")
+    # It is -1 before the first block.
+    newest = struct.unpack_from("<i", payload, 1)[0]
+    return Transfer(newest, tuple(struct.iter_unpack("<II", payload[5:])))
 
 
 def parse_report(payload):
@@ -153,15 +200,14 @@ def explain(report):
 
 
 class Installer(Device):
-    """Runs one update. network opens connections to the goggles, login is a user and a password."""
+    """Runs one update. silence and stall are how long the goggles may go without any progress."""
 
-    def __init__(self, transport, network, login, silence=120.0):
-        if type(transport) is not SimulatedGoggles or type(network) is not SimulatedNetwork:
+    def __init__(self, transport, silence=120.0, stall=15.0):
+        if type(transport) is not SimulatedGoggles:
             raise TypeError("updates only run on simulated goggles for now")
         super().__init__(transport)
-        self._network = network
-        self._login = login
         self._silence = silence
+        self._stall = stall
         self._module = None
         self._reports = []
 
@@ -171,21 +217,15 @@ class Installer(Device):
             with contextlib.suppress(ValueError):
                 self._reports.append(parse_report(packet.payload))
 
-    def _ask(self, command, payload, timeout, what, started=False):
-        # Only once, since a lost reply does not say whether the goggles went on.
+    def _is_routine(self, packet):
+        return is_transfer(packet)
+
+    def _ask(self, command, payload, timeout, what, started=False, tries=1):
+        # Mostly once, since a lost reply does not say whether the goggles went on.
         try:
-            return self._exchange(0, command, NEEDS_REPLY, payload, self._module, timeout, tries=1)[1]
+            return self._exchange(0, command, NEEDS_REPLY, payload, self._module, timeout, tries)[1]
         except (DeviceError, TransportError) as e:
             raise UpdateError(f"{what}: {e}", started)
-
-    def _connect(self):
-        ftp = Ftp(self._network)
-        try:
-            ftp.login(*self._login)
-        except (FtpError, TransportError):
-            ftp.close()
-            raise
-        return ftp
 
     def install(self, package, serial=None, progress=lambda text, percent: None):
         """Install a package on the goggles with this serial number, then restart them."""
@@ -197,24 +237,15 @@ class Installer(Device):
             raise UpdateError(f"this firmware is for {package.product}, not {info.product}")
         if serial is not None and info.serial != serial:
             raise UpdateError("these are not the goggles that were confirmed")
-        if os.path.getsize(package.path) != package.size:
-            raise UpdateError("the package changed, build it again")
         self._module = MODULES[info.product].firmware
 
-        # Tried first, because nothing on the goggles has changed yet if it fails.
-        progress("Checking the connection for the upload", None)
-        try:
-            self._connect().close()
-        except (FtpError, TransportError) as e:
-            raise UpdateError(f"cannot upload to the goggles: {e}")
-
         progress("Entering update mode", None)
-        self._enter()
-        self._upload(package, progress)
+        package_type = self._enter()
+        self._send_files(package, package_type, progress)
         progress("The goggles check the package", None)
         self._reports.clear()
         # From here a lost reply can mean that the goggles are already writing.
-        self._ask(VERIFY, build_verify(package.md5), 120.0, "the goggles did not accept the package", True)
+        self._ask(VERIFY, build_verify(), 120.0, "the goggles did not accept the package", True)
         self._follow(progress)
         progress("Restarting the goggles", None)
         self._ask(REBOOT, build_reboot(), 5.0, "the update is done, but restart the goggles yourself", True)
@@ -228,29 +259,88 @@ class Installer(Device):
             raise UpdateError(f"cannot enter update mode: {e}")
         except TransportError as e:
             raise UpdateError(f"cannot enter update mode: {e}")
-        if len(reply) < 2 or not reply[1] & FTP_WORKS:
-            raise UpdateError("the goggles do not take updates over FTP, restart them")
-
-    def _upload(self, package, progress):
-        restart = "nothing was installed, restart the goggles"
         try:
-            reply = self._ask(PREPARE, build_prepare(package.size), 10.0, "cannot prepare the upload")
-            address, port, name = parse_prepare(reply)
-            if address != GOGGLES_IP or port not in (0, 21):
-                raise UpdateError(f"the goggles named an unexpected place for the upload, {address}:{port}")
-            ftp = self._connect()
-            digest = hashlib.md5()
-            try:
-                with open(package.path, "rb") as f:
-                    ftp.upload(name, _Hashed(f, digest), package.size, lambda done, total: progress(
-                        "Uploading", done * 100 // total,
-                    ))
-            finally:
-                ftp.close()
-            if digest.digest() != package.md5:
-                raise UpdateError("the package changed during the upload")
-        except (UpdateError, FtpError, TransportError, OSError) as e:
-            raise UpdateError(f"{e}, {restart}")
+            return parse_enter(reply)
+        except UpdateError as e:
+            raise UpdateError(f"{e}, restart them")
+
+    def _send_files(self, package, package_type, progress):
+        done = 0
+        try:
+            self._ask(PREPARE, build_prepare(package.size, package_type), 10.0, "cannot prepare the transfer")
+            for file in package.files:
+                self._send_file(file, lambda sent: progress("Sending", (done + sent) * 100 // package.size))
+                done += file.size
+        except (UpdateError, TransportError, OSError) as e:
+            raise UpdateError(f"{e}, nothing was installed, restart the goggles")
+
+    def _send_file(self, file, progress):
+        what = f"the goggles did not take {file.name}"
+        reply = self._ask(TRANSFER, build_start(file.size, file.name), 5.0, what, tries=3)
+        block, window = parse_start(reply)
+        log.add("usb", f"sending {file.name}, {file.size} bytes in blocks of {block}, {window} at once")
+        with open(file.path, "rb") as f:
+            self._send_blocks(f, file, block, window, progress)
+        self._ask(TRANSFER, build_end(file.md5), 30.0, f"{file.name} did not arrive whole", tries=3)
+        log.add("usb", f"sent {file.name}")
+
+    def _send_blocks(self, f, file, block, window, progress):
+        total = -(-file.size // block)
+
+        def send(number):
+            f.seek(number * block)
+            data = f.read(block)
+            if len(data) != min(block, file.size - number * block):
+                raise UpdateError(f"{file.name} changed while it was sent")
+            self._send_block(number, data)
+
+        # Blocks before arrived are stored, except for the gaps. following is the next one to send.
+        arrived = following = sent = 0
+        gaps = ()
+        changed = tried = time.monotonic()
+        while arrived < total or gaps:
+            # The goggles only have room for one window after the first missing block.
+            end = min(total, (gaps[0][0] if gaps else arrived) + window)
+            burst = min(end, following + READ_EVERY)
+            for number in range(following, burst):
+                send(number)
+            following = max(following, burst)
+            sent = max(sent, following)
+            report = self._read_transfer(0.001 if following < end else 0.05, sent)
+            now = time.monotonic()
+            if report:
+                if (report.newest + 1, report.gaps) != (arrived, gaps):
+                    changed = tried = now
+                    arrived, gaps = report.newest + 1, report.gaps
+                    progress(min(arrived * block, file.size))
+                for first, count in gaps:
+                    for number in range(first, first + count):
+                        send(number)
+            if now - changed > self._stall:
+                raise UpdateError(f"the goggles stopped taking {file.name}")
+            if now - tried > self._stall / 10 and not gaps:
+                # Nothing after the newest block is reported as missing, so those are sent again.
+                tried, following = now, arrived
+
+    def _send_block(self, number, data):
+        # Not logged, since a version has hundreds of thousands of blocks.
+        self._sequence = self._sequence % 0xFFFF + 1
+        packet = Packet(PC, self._module, self._sequence, 0, 0, TRANSFER, build_block(number, data))
+        self._transport.write(packet.pack())
+
+    def _read_transfer(self, timeout, sent):
+        """Return the newest believable report, None without one."""
+        latest = None
+        for packet in self._receive(timeout):
+            if not packet.is_reply:
+                self._pushed(packet)
+            elif is_transfer(packet) and packet.sender == self._module:
+                report = parse_transfer(packet.payload)
+                # One about the file before can still arrive, and it can't name blocks that were not sent.
+                known = report.newest < sent
+                if known and all(count and first + count <= report.newest for first, count in report.gaps):
+                    latest = report
+        return latest
 
     def _follow(self, progress):
         """Show the reports until the goggles say the update has ended."""
@@ -281,16 +371,3 @@ class Installer(Device):
         # The result is known already, so a missing reply does not matter.
         with contextlib.suppress(DeviceError, TransportError):
             self._exchange(0, CONTROL, NEEDS_REPLY, bytes([STOP_REPORTS]), self._module, 1.0, tries=2)
-
-
-class _Hashed:
-    """Hashes a file while it is read, so what was sent is what gets confirmed."""
-
-    def __init__(self, file, digest):
-        self._file = file
-        self._digest = digest
-
-    def read(self, size):
-        data = self._file.read(size)
-        self._digest.update(data)
-        return data

@@ -138,9 +138,8 @@ def run_update(args):
 
     with tempfile.TemporaryDirectory() as folder:
         simulator.write_version(folder)
-        package = update.build_package(folder, os.path.join(folder, "package.tar"))
-        installer = update.Installer(goggles, simulator.SimulatedNetwork(goggles), simulator.FTP_LOGIN)
-        installer.install(package, progress=progress)
+        package = update.load_package(folder)
+        update.Installer(goggles).install(package, progress=progress)
     print("The pretend goggles are updated, nothing was sent to a device or to DJI")
 
 

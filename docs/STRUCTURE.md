@@ -6,8 +6,8 @@
 | `src/openfpvassistant/transport.py` | Finds and opens devices over USB bulk or serial |
 | `src/openfpvassistant/rndis.py` | USB network interface of the goggles, without a driver |
 | `src/openfpvassistant/tcp.py` | Small TCP client for that interface |
-| `src/openfpvassistant/ftp.py` | Uploads a file over FTP |
-| `src/openfpvassistant/update.py` | Packs a version and installs it, on pretend goggles only |
+| `src/openfpvassistant/ftp.py` | Uploads a file over FTP, not used by updates |
+| `src/openfpvassistant/update.py` | Sends a version as packets and installs it, on pretend goggles only |
 | `src/openfpvassistant/device.py` | Read requests and their replies |
 | `src/openfpvassistant/activation.py` | Activation messages and server request |
 | `src/openfpvassistant/activator.py` | Runs an activation, or only its first part |
