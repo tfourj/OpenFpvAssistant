@@ -1,10 +1,15 @@
+import base64
 import json
+import os
 import socket
+import stat
+from urllib.parse import parse_qs
 
 import pytest
 
-from opendjiassistant import account, cli, device, transport
+from opendjiassistant import account, activation, cli, device, signing, transport
 from opendjiassistant.activation import ActivationError
+from opendjiassistant.activation_server import DJI, ActivationServer
 from opendjiassistant.activator import Activator, BlockReader
 from opendjiassistant.device import DeviceError
 from opendjiassistant.simulator import ACTIVATION, REFUSED, SimulatedGoggles, SimulatedServer
@@ -63,16 +68,43 @@ def test_reads_packets_that_arrive_together():
     assert activator(pretend).activate("12345").activated
 
 
-def test_refuses_anything_real():
-    class Real(SimulatedGoggles):
+def test_never_mixes_real_and_pretend():
+    class Subclass(SimulatedGoggles):
         pass
 
-    class RealServer(SimulatedServer):
-        pass
-
-    for pair in ((Real(), SimulatedServer()), (object(), SimulatedServer()), (goggles(), RealServer())):
-        with pytest.raises(TypeError, match="only works with simulated"):
+    real = object.__new__(transport.BulkTransport)
+    dji, local = ActivationServer(DJI, b"key"), ActivationServer("http://127.0.0.1:1", b"key")
+    refused = [(real, local), (real, SimulatedServer()), (goggles(), dji), (Subclass(), dji), (object(), dji)]
+    for pair in refused:
+        with pytest.raises(TypeError, match="real goggles need DJI's server"):
             Activator(*pair)
+    Activator(real, dji)
+
+
+def test_sends_what_assistant_sends():
+    server = SimulatedServer()
+    activator(goggles(), server).activate("12345")
+    data = parse_qs(server.received[0][0].decode())["data"][0]
+    sent = activation.decode_message(activation.decode_message(base64.b64decode(data))[7][0])
+    assert [sent[n] for n in range(2, 8)] == [
+        [b"12345"], [135], [156], [b"01.00.0700"], [b"2.1.43.0"], [b"zv300_gl"],
+    ]
+
+
+def test_refuses_other_goggles_than_confirmed():
+    pretend, server = goggles(), SimulatedServer()
+    with pytest.raises(DeviceError, match="not the goggles"):
+        activator(pretend, server).activate("12345", serial="OTHER")
+    assert actions(pretend) == [] and server.received == []
+
+
+def test_an_unreadable_release_sends_nothing():
+    pretend, server = goggles(), SimulatedServer()
+    answer = pretend._answer
+    pretend._answer = lambda p: REFUSED if p.command == 0x4F else answer(p)
+    with pytest.raises(DeviceError, match="0xe0"):
+        activator(pretend, server).activate("12345")
+    assert actions(pretend) == [] and server.received == []
 
 
 @pytest.mark.parametrize("pretend, message", [
@@ -139,8 +171,6 @@ def test_checks_the_status_afterwards():
 
 
 def test_command(capsys):
-    assert cli.main(["activate"]) == 1
-    assert "not supported yet" in capsys.readouterr().err
     assert cli.main(["activate", "--demo"]) == 0
     assert "pretend zv300 is activated" in capsys.readouterr().out
 
@@ -177,3 +207,50 @@ def test_blocks_command_hides_values(monkeypatch, capsys):
     assert "Blocks: 2" in out and "serial number at 6" in out and "Activated: no" in out
     assert "1234567890" not in out and "DEMO" not in out
     assert actions(pretend) == [0x35]
+
+
+@pytest.fixture
+def real(monkeypatch):
+    """Run the real command with pretend goggles and a pretend server behind it."""
+    pretend, server = goggles(), SimulatedServer()
+    monkeypatch.setattr(signing, "read_activation_key", lambda path: server.key)
+    monkeypatch.setattr(account, "read_user_id", lambda path: "1234567890")
+    monkeypatch.setattr(cli, "use_connected", lambda kind, action: (pretend.ask(), action(kind(pretend)))[1])
+    monkeypatch.setattr(cli, "ActivationServer", lambda address, key: server if address == DJI else None)
+    monkeypatch.setattr(cli, "BlockReader", lambda device: BlockReader(device, 0.05, 0.05))
+    monkeypatch.setattr(cli, "Activator", lambda device, server: Activator(device, server, 0.05, 0.05))
+    return pretend, server
+
+
+@pytest.mark.parametrize("typed", ["", "y", "yes", "Activate"])
+def test_real_command_needs_the_word(real, monkeypatch, capsys, typed):
+    monkeypatch.setattr("builtins.input", lambda text: typed)
+    assert cli.main(["activate"]) == 0
+    assert "nothing was sent to DJI" in capsys.readouterr().out
+    assert actions(real[0]) == [] and real[1].received == []
+
+
+def test_real_command_activates_once(real, monkeypatch, capsys):
+    monkeypatch.setattr("builtins.input", lambda text: "activate")
+    assert cli.main(["activate"]) == 0
+    out = capsys.readouterr().out
+    assert "Firmware: 01.00.0700" in out and "report they are activated" in out
+    assert "1234567890" not in out and "DEMO0000000000" not in out
+    assert real[0].activated and len(real[1].received) == 1
+    assert not os.path.exists(account.reply_file())
+
+
+def test_real_command_keeps_the_reply_when_a_write_fails(real, monkeypatch, capsys):
+    monkeypatch.setattr("builtins.input", lambda text: "activate")
+    real[0]._accept_block = lambda payload: REFUSED
+    assert cli.main(["activate"]) == 1
+    captured = capsys.readouterr()
+    assert "refused an activation block" in captured.err and account.reply_file() in captured.out
+    assert stat.S_IMODE(os.stat(account.reply_file()).st_mode) == 0o600
+    assert len(real[1].received) == 1
+
+
+def test_real_command_without_goggles(real, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "use_connected", lambda kind, action: None)
+    assert cli.main(["activate"]) == 1
+    assert "no DJI device is connected" in capsys.readouterr().err

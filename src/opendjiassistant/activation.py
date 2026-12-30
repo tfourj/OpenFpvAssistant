@@ -22,7 +22,8 @@ ENCRYPTION_AES = 1
 PLATFORM_PC = 3
 
 # product_type and sub_product_type, from Assistant's settings for each product.
-PRODUCT_TYPES = {"zv300": (135, 0)}
+# Product type, sub type and device name. The sub type is the activation module, 4 << 5 | 0x1C.
+PRODUCT_TYPES = {"zv300": (135, 156, "zv300_gl")}
 
 STEPS = {
     1: "the goggles sent no activation blocks",
@@ -136,12 +137,12 @@ def pack_version(text):
     return int.from_bytes(bytes(int(part) for part in text.split(".")), "big")
 
 
-def build_server_data(blocks, user_id, product, firmware, board, now):
-    product_type, sub_type = PRODUCT_TYPES[product]
+def build_server_data(blocks, user_id, product, package, now):
+    product_type, sub_type, name = PRODUCT_TYPES[product]
     device = encode_message([
         *((1, block) for block in blocks),
         (2, check_user_id(user_id)), (3, product_type), (4, sub_type),
-        (5, firmware), (6, APP_VERSION), (7, board),
+        (5, package), (6, APP_VERSION), (7, name),
     ])
     root = encode_message([
         (1, 3), (2, ENCRYPTION_AES), (3, PLATFORM_PC),

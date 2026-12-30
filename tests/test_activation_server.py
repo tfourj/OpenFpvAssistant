@@ -22,15 +22,18 @@ def test_activates_through_a_local_server(serve, monkeypatch):
 
 
 @pytest.mark.parametrize("address", [
-    "https://active.dji.com",
+    "https://active.dji.com/",
+    "https://active.dji.com:444",
+    "https://user@active.dji.com",
+    "https://active.dji.com.example.com",
     "http://active.dji.com",
     "https://127.0.0.1",
     "http://127.0.0.1@active.dji.com",
     "http://127.0.0.1.example.com",
     "http://localhost:80",
 ])
-def test_only_accepts_this_computer(address):
-    with pytest.raises(ValueError, match="only go to a server on this computer"):
+def test_only_accepts_dji_and_this_computer(address):
+    with pytest.raises(ValueError, match="only go to DJI"):
         ActivationServer(address, b"key")
 
 

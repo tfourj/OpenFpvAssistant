@@ -16,10 +16,11 @@ ANY = Address(0x1F)
 class Modules:
     firmware: Address
     activation: Address
+    package: Address
 
 
 # The module that answers first may know neither, so each product lists who to ask.
-GOGGLES = Modules(firmware=Address(0x1C, 5), activation=Address(0x1C, 4))
+GOGGLES = Modules(firmware=Address(0x1C, 5), activation=Address(0x1C, 4), package=Address(0x0F, 2))
 MODULES = {"zv902": GOGGLES, "zv300": GOGGLES}
 
 
@@ -32,6 +33,8 @@ class ReadCommand(enum.Enum):
 
     VERSION = (0x00, 0x01, NEEDS_REPLY, b"")
     ACTIVATION = (0x00, 0x32, NEEDS_REPLY | 2, b"\x31\x31\0\0\0")
+    # Asks for the header of the installed release, not for any file contents.
+    PACKAGE = (0x00, 0x4F, NEEDS_REPLY, b"\4\0\0\0\0\xff\xff\xff\xff")
 
 
 @dataclass(frozen=True)
@@ -70,6 +73,14 @@ def parse_activation(payload):
     if len(serial) != length or not serial.isascii():
         raise DeviceError("the activation reply has an unknown layout")
     return bool(payload[1] & 1), serial.rstrip(b"\0").decode() or None
+
+
+def parse_package(payload):
+    """Return the installed release, written like DJI's version list does, such as 01.00.1600."""
+    if len(payload) < 13 or struct.unpack_from("<I", payload, 1)[0] < 4:
+        raise DeviceError("the release reply is too short")
+    last, third, second, first = payload[9:13]
+    return f"{first:02d}.{second:02d}.{third:02d}{last:02d}"
 
 
 class Device:
@@ -123,7 +134,7 @@ class Device:
         sender, payload = self.request(ReadCommand.VERSION)
         board = parse_version(payload)[0]
         product = product_id(board)
-        modules = MODULES.get(product, Modules(sender, sender))
+        modules = MODULES.get(product, Modules(sender, sender, sender))
         try:
             loader, firmware = parse_version(self.request(ReadCommand.VERSION, modules.firmware)[1])[1:]
         except DeviceError:
@@ -133,6 +144,10 @@ class Device:
         except DeviceError:
             activated = serial = None
         return DeviceInfo(board, product, loader, firmware, activated, serial)
+
+    def package(self, product):
+        """Read the installed release of a known product."""
+        return parse_package(self.request(ReadCommand.PACKAGE, MODULES[product].package)[1])
 
 
 class Listener(Device):

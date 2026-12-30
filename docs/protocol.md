@@ -63,13 +63,16 @@ All in command set 0. Replies start with a result byte, 0 means success.
 | `0x0C` | `GetDeviceStatus` | |
 | `0x32` | Activation, the first payload byte picks the action | Status only |
 | `0x41` | `DoSendUpgradeCtrlCmd` | |
-| `0x4F` | `DoGetCfgFile` | |
+| `0x4F` | `DoGetCfgFile` | Installed release only |
 | `0x5B` | `DoFtpSwitchCmd` | |
 | `0x62` | `GetPackVersion` | |
 | `0x63` | `SetContryCode` | |
 
 Version reply: board name at 2 (16 bytes), loader version at 18, firmware version at 22, flags at 26. The firmware
 version is that of module `2805`, not of the whole package.
+
+Installed release request: `04 00000000 FFFFFFFF` to `0x0F`:2. The reply has a length at 1, the remaining size at 5 and
+the release at 9, lowest part first, so `00 10 00 01` is 01.00.1600. This layout is from the code only.
 
 Activation protocol request: `00` in mode 2. The reply's second byte is the protocol, 3 on the Goggles 3.
 
@@ -166,10 +169,10 @@ message DeviceActiveV3 {
   repeated bytes contents = 1; // the 154-byte blocks
   string uid = 2;
   int32 product_type = 3;      // 135 for the N3
-  int32 sub_product_type = 4;  // 0 for the N3
-  string firmware_version = 5;
+  int32 sub_product_type = 4;  // 156 for the N3, activation module 4 << 5 | 0x1C
+  string firmware_version = 5; // installed release, such as 01.00.1600
   string app_version = 6;      // 2.1.43.0
-  string device_name = 7;
+  string device_name = 7;      // zv300_gl
 }
 ```
 

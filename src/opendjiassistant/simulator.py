@@ -13,6 +13,7 @@ from .duml import IS_REPLY, Address, Decoder, Packet
 ANY = Address(0x1F)
 SYSTEM = Address(0x1C, 5)
 ACTIVATION = Address(0x1C, 4)
+PACKAGE = Address(0x0F, 2)
 PC = Address(0x0A, 1)
 # Real goggles send their request to this address and leave the nonce empty.
 PC_BROADCAST = Address(0x0A, 0)
@@ -46,8 +47,12 @@ class SimulatedGoggles:
         self._blocks = {}
         self._written = set()
         if not activated:
-            request = b"\x33\x33\0\0\0" + NONCE + b"\1" + bytes([len(serial)]) + serial.ljust(32, b"\0")
-            self._push(request, PC_BROADCAST)
+            self.ask()
+
+    def ask(self):
+        """Ask for activation. Real goggles do this every second."""
+        serial = bytes([len(self.serial)]) + self.serial.ljust(32, b"\0")
+        self._push(b"\x33\x33\0\0\0" + NONCE + b"\1" + serial, PC_BROADCAST)
 
     def write(self, data):
         for packet in self._decoder.feed(data):
@@ -76,6 +81,8 @@ class SimulatedGoggles:
             version = 0x0A004311 if packet.receiver == SYSTEM else 0
             head = b"\0\x12" + self.board.ljust(16, b"\0")
             return head + struct.pack("<IIIB", version, version, 0xC0000001, 0)
+        if command == (0, 0x4F) and packet.receiver == PACKAGE and packet.payload == b"\4" + b"\0" * 4 + b"\xff" * 4:
+            return (b"\0" + struct.pack("<II", 4, 0) + bytes([0, 7, 0, 1])).ljust(129, b"\0")
         if command == (0, 0x32) and packet.receiver == ACTIVATION and packet.payload:
             return self._answer_activation(packet.payload)
         return REFUSED

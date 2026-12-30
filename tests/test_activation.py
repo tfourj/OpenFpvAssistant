@@ -48,9 +48,9 @@ def test_refuses_broken_protobuf(data):
 
 
 def test_server_request():
-    data = activation.build_server_data([b"one", b"two"], "12345", "zv300", "10.0", "zv300 gl", 1000)
+    data = activation.build_server_data([b"one", b"two"], "12345", "zv300", "10.0", 1000)
     root = base64.b64decode(data)
-    device = b"\x0a\x03one\x0a\x03two\x12\x0512345\x18\x87\x01\x2a\x0410.0\x32\x082.1.43.0\x3a\x08zv300 gl"
+    device = b"\x0a\x03one\x0a\x03two\x12\x0512345\x18\x87\x01\x20\x9c\x01\x2a\x0410.0\x32\x082.1.43.0\x3a\x08zv300_gl"
     # 2.1.43.0 is packed as 0x02012B00.
     head = b"\x08\x03\x10\x01\x18\x03\x28" + b"\x80\xd6\x84\x10"
     assert root == head + b"\x3a" + bytes([len(device)]) + device + b"\x48\xe8\x07"

@@ -1,7 +1,7 @@
 import pytest
 
 from opendjiassistant import cli, device
-from opendjiassistant.device import Device, DeviceError, Listener, ReadCommand
+from opendjiassistant.device import Device, DeviceError, Listener, ReadCommand, parse_package
 from opendjiassistant.duml import Packet
 from opendjiassistant.simulator import ACTIVATION, ANY, SYSTEM, SimulatedGoggles
 
@@ -91,3 +91,15 @@ def test_listen_command_hides_private_values(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "action 0x33, activation request, nonce empty, serial number matches" in out
     assert "DEMO" not in out
+
+
+def test_reads_the_installed_release():
+    assert Device(SimulatedGoggles()).package("zv902") == "01.00.0700"
+    reply = bytes.fromhex("00 04000000 00000000 00100001") + bytes(116)
+    assert parse_package(reply) == "01.00.1600"
+
+
+@pytest.mark.parametrize("reply", [b"\0", bytes(129), bytes([0, 4, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3])])
+def test_refuses_a_short_release_reply(reply):
+    with pytest.raises(DeviceError, match="too short"):
+        parse_package(reply)

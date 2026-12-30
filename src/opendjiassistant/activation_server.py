@@ -1,4 +1,4 @@
-"""Posts an activation request. For now it only accepts a server on this computer."""
+"""Posts an activation request to DJI, or to a server on this computer for tests."""
 
 import http.client
 import urllib.error
@@ -7,6 +7,7 @@ import urllib.request
 
 from .activation import ActivationError
 
+DJI = "https://active.dji.com"
 PATH = "/api/v3/eagle/activation"
 MAX_REPLY = 1024 * 1024
 TIMEOUT = 30.0
@@ -20,11 +21,11 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 class ActivationServer:
     def __init__(self, address, key):
         parts = urllib.parse.urlsplit(address)
-        # DJI's server stays locked out until activation is allowed on real goggles.
-        if parts.scheme != "http" or parts.hostname != "127.0.0.1":
-            raise ValueError("activation requests can only go to a server on this computer")
+        self.is_dji = address == DJI
+        if not self.is_dji and (parts.scheme != "http" or parts.hostname != "127.0.0.1"):
+            raise ValueError("activation requests can only go to DJI or to a server on this computer")
         self.key = key
-        self._url = f"http://127.0.0.1:{parts.port or 80}{PATH}"
+        self._url = (DJI if self.is_dji else f"http://127.0.0.1:{parts.port or 80}") + PATH
         # Without a proxy or redirects, the request cannot end up anywhere else.
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
 

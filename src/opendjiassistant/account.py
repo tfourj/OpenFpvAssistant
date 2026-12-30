@@ -30,6 +30,10 @@ def account_file():
     return os.path.join(os.path.expanduser(folder), "OpenDjiAssistant", "account.json")
 
 
+def reply_file():
+    return os.path.join(os.path.dirname(account_file()), "activation-reply.json")
+
+
 def _load():
     try:
         with open(account_file(), encoding="utf-8") as f:
@@ -40,13 +44,16 @@ def _load():
 
 
 def _save(values):
-    path = account_file()
+    write_private(account_file(), json.dumps(values).encode())
+
+
+def write_private(path, data):
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     draft = f"{path}.{uuid.uuid4().hex}"
     try:
         # Only this computer's user can read the file.
-        with open(os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
-            json.dump(values, f)
+        with open(os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
+            f.write(data)
         os.replace(draft, path)
     finally:
         with contextlib.suppress(FileNotFoundError):

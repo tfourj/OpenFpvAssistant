@@ -7,6 +7,7 @@ import webbrowser
 from dataclasses import asdict
 
 from . import account, activation, firmware, signing
+from .activation_server import DJI, ActivationServer
 from .activator import Activator, BlockReader
 from .device import DeviceError, listen_connected, read_connected, use_connected
 from .server import EXPECTED, App, make_server
@@ -82,6 +83,45 @@ def run_sign_out(args):
     print("Signed out here, DJI Assistant 2 keeps its own sign in")
 
 
+def run_real_activation(args):
+    # Everything that only reads comes first, so a missing part stops this before anything is sent.
+    key = signing.read_activation_key(args.service)
+    user_id, source = account.current_user_id(args.service)
+
+    def check(device):
+        info = device.check()
+        if not info.serial:
+            raise DeviceError("cannot read the serial number")
+        return info, device.package(info.product)
+
+    found = use_connected(BlockReader, check)
+    if found is None:
+        raise DeviceError("no DJI device is connected")
+    info, package = found
+    print(f"Product: {info.product}\nFirmware: {package}\nSerial number: ends in {info.serial[-4:]}")
+    print(f"Account: {'signed in here' if source == 'app' else 'from DJI Assistant 2'}\n")
+    print("This sends the serial number, firmware version and your user ID to DJI and links")
+    print("the goggles to that account. It probably cannot be undone.")
+    if input("Type activate to go on: ").strip() != "activate":
+        print("Stopped, nothing was sent to DJI")
+        return
+
+    saved = account.reply_file()
+    server = ActivationServer(DJI, key)
+
+    def keep(reply):
+        account.write_private(saved, reply)
+        print(f"DJI accepted the request, its reply is kept in {saved} until the goggles are activated")
+
+    def activate(device):
+        return device.activate(user_id, print, info.serial, keep)
+
+    if use_connected(lambda transport: Activator(transport, server), activate) is None:
+        raise DeviceError("the goggles were disconnected, nothing was sent to DJI")
+    os.remove(saved)
+    print("The goggles report they are activated. Restart them now")
+
+
 def run_activate(args):
     if args.blocks:
         run_blocks(args)
@@ -93,7 +133,8 @@ def run_activate(args):
         print(f"Signing key: found\nUser ID: found, from {place}\nNothing was sent")
         return
     if not args.demo:
-        raise DeviceError("activating real goggles is not supported yet, use --demo to try it on pretend ones")
+        run_real_activation(args)
+        return
     goggles = SimulatedGoggles(activated=False, board=b"zv300 gl Ver.A")
     info = Activator(goggles, SimulatedServer()).activate("demo-user", print)
     print(f"The pretend {info.product} is activated, nothing was sent to a device or to DJI")
@@ -176,7 +217,7 @@ def main(argv=None):
     add("sign-out", run_sign_out, "forget the user ID saved by sign-in")
     listen = add("listen", run_listen, "show what the device sends on its own, answering nothing")
     listen.add_argument("--seconds", type=int, default=30)
-    activate = add("activate", run_activate, "try an activation on pretend goggles")
+    activate = add("activate", run_activate, "activate connected goggles after you confirm")
     choice = activate.add_mutually_exclusive_group()
     choice.add_argument("--demo", action="store_true", help="use pretend goggles and a pretend server")
     choice.add_argument("--check", action="store_true", help="only check that the key and user ID can be read")

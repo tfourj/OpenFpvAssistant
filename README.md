@@ -8,11 +8,11 @@ An open source replacement for DJI Assistant 2, starting with the DJI Goggles 3.
 | Show product, firmware module, serial number and activation status | Works, checked on a Goggles 3 and a Goggles N3 |
 | Sign in to a DJI account | Built from the code, not tried with DJI yet |
 | Install an update | Not included, [traced in part](docs/protocol.md#update) |
-| Activate | Pretend goggles only, [traced from the code](docs/protocol.md#activation) |
+| Activate a Goggles N3 | [Traced from the code](docs/protocol.md#activation), not tried with DJI yet |
 
-The app only sends the two read requests in `device.py` to a real device. The one exception is `activate --blocks`,
-which sends goggles your DJI user ID once and shows what they answer. It does not contact DJI or finish the
-activation.
+The app only sends the three read requests in `device.py` to a real device, except for two commands. `activate --blocks`
+sends goggles your DJI user ID once, shows what they answer and stops. `activate` also sends the goggles' serial number,
+firmware version and your user ID to DJI and writes DJI's reply to the goggles, after you type `activate`.
 
 ## Install
 
@@ -45,6 +45,7 @@ opendjiassistant info                             # connected device
 opendjiassistant sign-in                          # asks for your DJI email and password
 opendjiassistant sign-out
 opendjiassistant listen                           # what the device sends on its own
+opendjiassistant activate                         # shows the goggles, then activates once you type activate
 opendjiassistant activate --check                 # can the key and user ID be read, sends nothing
 opendjiassistant activate --blocks                # send connected goggles your user ID, then stop
 opendjiassistant activate --demo                  # activation on pretend goggles
