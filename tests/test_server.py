@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from openfpvassistant import account, connected, firmware, login, server, signing, simulator, update
+from openfpvassistant import account, connected, firmware, known, login, server, signing, simulator, update
 from openfpvassistant.device import DeviceError, DeviceInfo
 from openfpvassistant.server import App, make_server
 
@@ -323,6 +323,7 @@ def test_activation_needs_the_token_and_post(client, real):
     ("10.00.60.00", ["01.00.0200", "01.00.1600", False]), ("10.00.70.00", ["01.00.1700", None, False]),
 ])
 def test_installed_release(client, monkeypatch, version, expected):
+    monkeypatch.setattr(known, "MODULES", {})
     parts = {"01.00.1700": "10.00.69.07", "01.00.1600": "10.00.67.17", "01.00.0200": "10.00.37.48"}
 
     def config(product, release, value):
@@ -336,7 +337,48 @@ def test_installed_release(client, monkeypatch, version, expected):
     assert client("/api/firmware/other/installed/1.0")[0] == 502
 
 
+def test_known_module_is_found_without_dji(client, monkeypatch):
+    monkeypatch.setattr(client.app, "_cache", None)
+    monkeypatch.setattr(signing, "read_signing_value", None)
+    status, body = client("/api/firmware/zv300/installed/10.00.34.34")
+    assert (status, json.loads(body)) == (200, {"before": "01.00.0100", "after": None, "exact": True})
+
+
+def test_unknown_module_only_needs_configs_of_new_versions(client, monkeypatch):
+    asked = []
+
+    def config(product, release, value):
+        asked.append(release)
+        return b"", firmware.Config(release, {"2805": firmware.Module("2805", "10.00.80.00", "a.sig", 1, "x", "x")})
+
+    listed = [firmware.Release(v, "", "") for v in ("01.00.1600", "01.00.1500", "01.00.0200")]
+    monkeypatch.setattr(firmware, "fetch_releases", lambda *args: listed)
+    monkeypatch.setattr(firmware, "fetch_config", config)
+    for version, expected in (("10.00.80.00", ["01.00.1600", None, True]),
+                              ("10.00.36.00", ["01.00.0100", "01.00.0200", False])):
+        assert list(json.loads(client(f"/api/firmware/zv300/installed/{version}")[1]).values()) == expected
+    assert asked == ["01.00.1600"]
+
+
+def test_list_has_versions_that_dji_removed(client, monkeypatch):
+    listed = [firmware.Release("01.00.1600", "2027-01-20", "new"), firmware.Release("01.00.0200", "2024-11-05", "")]
+    monkeypatch.setattr(firmware, "fetch_releases", lambda *args: listed)
+    releases = json.loads(client("/api/firmware/zv300")[1])["releases"]
+    versions = [release["version"] for release in releases]
+    assert versions == sorted({"01.00.1600", *known.MODULES["zv300"]}, reverse=True)
+    assert releases[0] == {"version": "01.00.1600", "date": "2027-01-20", "notes": "new", "listed": True}
+    assert releases[-1] == {"version": "01.00.0100", "date": "", "notes": "", "listed": False}
+
+
+@pytest.mark.parametrize("modules", known.MODULES.values())
+def test_known_modules_rise_with_the_version(modules):
+    assert list(modules) == sorted(modules)
+    parts = [firmware.version_key(part) for part in modules.values()]
+    assert parts == sorted(parts) and len({*modules.values()}) == len(modules)
+
+
 def test_check_again_asks_for_the_list(client, monkeypatch):
+    monkeypatch.setattr(known, "MODULES", {})
     asked = []
     monkeypatch.setattr(client.app._cache, "releases", lambda product, value, again: asked.append(again) or ([], 5))
     assert json.loads(client("/api/firmware/zv300")[1]) == {"releases": [], "checked": 5}

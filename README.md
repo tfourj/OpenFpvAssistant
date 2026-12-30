@@ -85,7 +85,7 @@ nothing, the app resets its USB link once. Downloads go to `firmware` in the fol
 `--folder`. A module is kept only when its size and MD5 match DJI's config.
 
 The app window keeps DJI's version list for 6 hours, and the configs it has read, in `cache` in the same place.
-**Check again** asks DJI for them anew.
+**Check again** asks DJI for them anew. Versions that DJI removed from its list are shown too, but cannot be downloaded.
 
 Signing in sends the email and password once to DJI's account server. Only the user ID is saved. Without a sign in
 here, the app uses the account from DJI Assistant 2. With both, choose one from the account menu in the app window. If

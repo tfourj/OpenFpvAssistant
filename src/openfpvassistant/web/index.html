@@ -712,7 +712,12 @@ async function loadFirmware(id, device, again = false) {
     saved = downloads.versions;
     showLabel = downloads.show;
     content = make("ul");
-    releases.forEach((release, i) => content.append(releaseRow(id, release, releases[i + 1], i === 0, device)));
+    const latest = releases.find(release => release.listed);
+    releases.forEach((release, i) => {
+      // DJI has no config of versions it does not list, so those cannot be compared.
+      const older = release.listed && releases.slice(i + 1).find(other => other.listed);
+      content.append(releaseRow(id, release, older, release === latest, device));
+    });
     if (!releases.length) content = make("p", { className: "empty", textContent: "No firmware listed" });
   } catch (error) {
     if (left()) return;
@@ -748,8 +753,11 @@ function releaseRow(id, release, older, latest, device) {
     const pills = [latest && "Latest", installed === release.version && "Installed"].filter(Boolean);
     row.querySelector(".pills").replaceChildren(
       ...pills.map(textContent => make("span", { className: "pill", textContent })));
-    row.querySelector(".grow").textContent = release.date + (saved[release.version] ? " · Downloaded" : "");
-    actions.replaceChildren(...device ? [installButton(release)] : fileButtons(id, release, details));
+    const state = [release.listed ? release.date : "Not offered by DJI", saved[release.version] && "Downloaded"];
+    row.querySelector(".grow").textContent = state.filter(Boolean).join(" · ");
+    // DJI does not send versions it does not list. Files that were downloaded before can still be managed.
+    if (!release.listed && (device || !(release.version in saved))) actions.replaceChildren();
+    else actions.replaceChildren(...device ? [installButton(release)] : fileButtons(id, release, details));
   };
   item.showSaved();
   const notes = release.notes.replace(/^•\s*/gm, "• ");

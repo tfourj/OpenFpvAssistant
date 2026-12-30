@@ -14,7 +14,7 @@ from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 
-from . import account, activation, connected, firmware, log, login, signing, simulator, update
+from . import account, activation, connected, firmware, known, log, login, signing, simulator, update
 from .activator import Activator, BlockReader
 from .cache import Cache
 from .device import MODULES, NO_PACKAGE, Device, DeviceError, use_connected
@@ -119,7 +119,9 @@ class App:
 
     def releases(self, product, again=False):
         releases, checked = self._cache.releases(product, signing.read_signing_value(self.service), again)
-        return {"releases": [asdict(r) for r in releases], "checked": checked}
+        listed = {release.version for release in releases}
+        merged = [asdict(r) | {"listed": r.version in listed} for r in known.merge(product, releases)]
+        return {"releases": merged, "checked": checked}
 
     def changes(self, product, old, new):
         value = signing.read_signing_value(self.service)
@@ -136,17 +138,21 @@ class App:
         firmware.check_version(version)
         if product not in MODULES:
             raise firmware.FirmwareError(f"the firmware module of {product} is not known")
+        if release := known.find_version(product, version):
+            return {"before": release, "after": None, "exact": True}
         address = MODULES[product].firmware
         name = f"{address.kind:02d}{address.index:02d}"
         value = signing.read_signing_value(self.service)
 
         def part_version(release):
+            if part := known.MODULES.get(product, {}).get(release):
+                return part
             module = self._cache.config(product, release, value).modules.get(name)
             if module is None:
                 raise firmware.FirmwareError(f"{release} does not list module {name}")
             return module.version
 
-        releases = self._cache.releases(product, value)[0]
+        releases = known.merge(product, self._cache.releases(product, value)[0])
         before, after, exact = firmware.find_release(releases, version, part_version)
         return {"before": before, "after": after, "exact": exact}
 
