@@ -1,0 +1,35 @@
+<img src="../src/openfpvassistant/web/icon.svg" alt="OpenFpvAssistant icon" width="72">
+
+# Development
+
+See [STRUCTURE.md](STRUCTURE.md) for the files and [protocol.md](protocol.md) for the protocol.
+
+## Run from source
+
+You need Python 3.10 or newer.
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -e .
+.venv/bin/openfpvassistant
+```
+
+On Windows, use `.venv\Scripts\` instead of `.venv/bin/`.
+
+## Test
+
+```sh
+.venv/bin/pip install -e '.[test]'
+.venv/bin/pytest
+```
+
+## Build
+
+`.github/workflows/build.yml` builds the app for macOS on Apple Silicon, Windows and Linux. Start it under **Actions**,
+or push a tag like `v1.0.0` to also get a draft release. To build on your own system:
+
+```sh
+.venv/bin/pip install -e '.[package]'
+.venv/bin/pyinstaller packaging/app.spec          # on Linux, install 'pywebview[pyside6]' first
+packaging/make_dmg.sh dist OpenFpvAssistant.dmg   # only on macOS
+```
