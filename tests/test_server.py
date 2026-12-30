@@ -5,7 +5,8 @@ import time
 
 import pytest
 
-from opendjiassistant import account, firmware, login, signing
+from opendjiassistant import account, connected, firmware, login, signing
+from opendjiassistant.device import DeviceError, DeviceInfo
 from opendjiassistant.server import App, make_server
 
 
@@ -32,7 +33,7 @@ def client(tmp_path, monkeypatch):
 def test_page_and_device(client):
     assert client("/")[0] == 200
     status, body = client("/api/device")
-    assert status == 200 and json.loads(body)["device"]["product"] == "zv902"
+    assert status == 200 and json.loads(body)["device"]["product"] == "zv300"
 
 
 @pytest.mark.parametrize("headers", [{"X-Token": ""}, {"X-Token": "wrong"}, {"Host": "evil.example"}])
@@ -106,3 +107,72 @@ def test_bad_sign_in_requests(client, body):
 def test_other_sites_cannot_sign_in(client):
     assert client("/api/account/sign-in", "POST", VALUES, **{"X-Token": "wrong"})[0] == 403
     assert client("/api/account/sign-in")[0] == 404
+
+
+def finish_activation(client):
+    for _ in range(300):
+        state = json.loads(client("/api/activation")[1])
+        if state["state"] != "running":
+            return state
+        time.sleep(0.01)
+    raise AssertionError("still running")
+
+
+def start(client, key):
+    status, body = client("/api/activation/start", "POST", json.dumps({"id": key}))
+    return status, json.loads(body)
+
+
+def test_demo_activation(client, monkeypatch):
+    monkeypatch.setattr(connected, "find", None)
+    monkeypatch.setattr(connected, "activate", None)
+    assert client("/api/activation/check", "POST") == (502, b'{"error": "sign in first"}')
+    client("/api/account/sign-in", "POST", VALUES)
+    found = json.loads(client("/api/activation/check", "POST")[1])
+    assert (found["product"], found["serial_end"], found["package"]) == ("zv300", "0000", "01.00.0700")
+    assert client("/api/activation")[1] == b'{"state": "idle"}'
+    assert start(client, found["id"])[1]["state"] == "running"
+    assert finish_activation(client) == {"state": "done"}
+    assert json.loads(client("/api/device")[1])["device"]["activated"] is True
+
+
+@pytest.fixture
+def real(client, monkeypatch):
+    """Not the demo, but with the part that reaches the goggles and DJI replaced."""
+    client.app.demo = False
+    started = []
+    info = DeviceInfo("zv300 gl Ver.A", "zv300", None, "10.00.34.34", False, "SERIAL1234")
+    found = connected.Found(info, "00.00.0000", "assistant", "private-id", b"private-key")
+    monkeypatch.setattr(connected, "find", lambda service: found)
+    monkeypatch.setattr(connected, "activate", lambda found, progress: started.append(found))
+    return started
+
+
+def test_activation_starts_once_per_check(client, real):
+    status, body = client("/api/activation/check", "POST")
+    found = json.loads(body)
+    assert status == 200 and found["package"] is None and found["serial_end"] == "1234"
+    assert not any(value in body for value in (b"private-id", b"private-key", b"SERIAL"))
+    assert real == []
+    assert start(client, "wrong")[0] == 502 and start(client, None)[0] == 502
+    assert start(client, found["id"])[0] == 200
+    assert finish_activation(client) == {"state": "done"}
+    assert start(client, found["id"])[0] == 502
+    assert len(real) == 1
+
+
+def test_failed_activation_is_reported(client, real, monkeypatch):
+    def fail(found, progress):
+        raise DeviceError("no luck")
+
+    monkeypatch.setattr(connected, "activate", fail)
+    start(client, json.loads(client("/api/activation/check", "POST")[1])["id"])
+    assert finish_activation(client) == {"state": "failed", "error": "no luck"}
+
+
+def test_activation_needs_the_token_and_post(client, real):
+    key = json.loads(client("/api/activation/check", "POST")[1])["id"]
+    body = json.dumps({"id": key})
+    assert client("/api/activation/start", "POST", body, **{"X-Token": "wrong"})[0] == 403
+    assert client("/api/activation/start")[0] == 404
+    assert real == []

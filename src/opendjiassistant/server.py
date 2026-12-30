@@ -10,9 +10,10 @@ from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 
-from . import account, firmware, login, signing
-from .device import Device, DeviceError, read_connected
-from .simulator import SimulatedGoggles
+from . import account, connected, firmware, login, signing
+from .activator import Activator, BlockReader
+from .device import NO_PACKAGE, Device, DeviceError, read_connected
+from .simulator import SimulatedGoggles, SimulatedServer
 from .transport import TransportError
 
 EXPECTED = (
@@ -30,11 +31,14 @@ class App:
         self._usb = threading.Lock()
         self._lock = threading.Lock()
         self._job = {"state": "idle"}
+        self._found = None
+        self._activation = {"state": "idle"}
         self._demo_signed_in = False
+        self._demo_goggles = SimulatedGoggles(activated=False, board=b"zv300 gl Ver.A")
 
     def device(self):
         with self._usb:
-            info = Device(SimulatedGoggles()).info() if self.demo else read_connected()
+            info = Device(self._demo_goggles).info() if self.demo else read_connected()
         return {"device": asdict(info) if info else None, "demo": self.demo}
 
     def account(self):
@@ -112,6 +116,61 @@ class App:
             raise
 
 
+    def activation(self):
+        with self._lock:
+            return dict(self._activation)
+
+    def check_activation(self):
+        """Read what an activation would send. The returned id allows one start."""
+        with self._usb:
+            if not self.demo:
+                found = connected.find(self.service)
+            elif self._demo_signed_in:
+                info, package = connected.check(BlockReader(self._demo_goggles))
+                found = connected.Found(info, package, "app", "demo-user", b"")
+            else:
+                raise account.AccountError("sign in first")
+        key = secrets.token_urlsafe(16)
+        with self._lock:
+            self._found = key, found
+        return {
+            "id": key, "product": found.info.product, "serial_end": found.info.serial[-4:],
+            "package": None if found.package == NO_PACKAGE else found.package, "source": found.source,
+        }
+
+    def start_activation(self, values):
+        with self._lock:
+            if self._activation["state"] == "running":
+                raise DeviceError("an activation is already running")
+            if not self._found or values.get("id") != self._found[0]:
+                raise DeviceError("check the goggles again first")
+            found, self._found = self._found[1], None
+            self._activation = {"state": "running", "step": "Starting"}
+        # Not a daemon, so closing the app cannot stop it between two blocks.
+        threading.Thread(target=self._activate, args=(found,)).start()
+        return self.activation()
+
+    def _activate(self, found):
+        def progress(step):
+            with self._lock:
+                self._activation["step"] = step
+
+        result = {"state": "failed", "error": "the activation stopped unexpectedly"}
+        try:
+            with self._usb:
+                if self.demo:
+                    self._demo_goggles.ask()
+                    Activator(self._demo_goggles, SimulatedServer()).activate(found.user_id, progress)
+                else:
+                    connected.activate(found, progress)
+            result = {"state": "done"}
+        except EXPECTED as e:
+            result["error"] = str(e)
+        finally:
+            with self._lock:
+                self._activation = result
+
+
 def make_server(app, port=0):
     token = secrets.token_urlsafe(24)
     page = resources.files(__package__).joinpath("web/index.html").read_bytes()
@@ -153,6 +212,7 @@ def make_server(app, port=0):
                 r"/api/device": app.device,
                 r"/api/job": app.job,
                 r"/api/account": app.account,
+                r"/api/activation": app.activation,
                 r"/api/firmware/([a-z0-9_-]+)": app.releases,
                 r"/api/firmware/([a-z0-9_-]+)/changes/([0-9.]+)/([0-9.]+)": app.changes,
             })
@@ -162,6 +222,8 @@ def make_server(app, port=0):
                 r"/api/firmware/([a-z0-9_-]+)/download/([0-9.]+)": app.start_download,
                 r"/api/account/sign-in": lambda: app.sign_in(self._body()),
                 r"/api/account/sign-out": app.sign_out,
+                r"/api/activation/check": app.check_activation,
+                r"/api/activation/start": lambda: app.start_activation(self._body()),
             })
 
         def _body(self):
