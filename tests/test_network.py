@@ -1,3 +1,4 @@
+import io
 import random
 import socket
 import struct
@@ -6,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from openfpvassistant import rndis, tcp
+from openfpvassistant.ftp import Ftp
 from openfpvassistant.tcp import ACK, ARP, FIN, IPV4, RST, SYN, Host
 from openfpvassistant.transport import TransportError
 
@@ -125,6 +127,48 @@ def test_data_arrives_whole_both_ways(loss):
     assert bytes(network.got) == sent
     connection.close()
     assert network.finished
+
+
+class PretendFtp:
+    """Two connections at once, one for commands and one for the file."""
+
+    address = PC
+
+    def __init__(self, loss):
+        self.control = PretendNetwork(b"220 Hello!\r\n", loss)
+        self.data = PretendNetwork(b"", loss, port=40001)
+        self.answered = 0
+        self.stored = False
+
+    def send(self, frame):
+        body = frame[14:]
+        port = struct.unpack_from(">H", body, 22)[0] if frame[12:14] == b"\x08\0" else 21
+        (self.data if port == 40001 else self.control).send(frame)
+        lines = bytes(self.control.got).split(b"\r\n")[:-1]
+        for line in lines[self.answered:]:
+            self.answered += 1
+            self.control.greeting += {
+                b"USER": b"331 Please specify password", b"PASS": b"230 OK", b"TYPE": b"200 OK",
+                b"PASV": b"227 PASV ok (192,168,60,2,156,65)", b"STOR": b"150 Ready",
+            }[line[:4]] + b"\r\n"
+        if self.data.finished and not self.stored:
+            self.stored = True
+            self.control.greeting += b"226 OK\r\n"
+
+    def receive(self, timeout):
+        return self.data.receive(timeout) or self.control.receive(timeout)
+
+
+@pytest.mark.parametrize("loss", [0.0, 0.1])
+def test_upload_over_the_network(loss):
+    network = PretendFtp(loss)
+    client = Ftp(Host(network))
+    client.login("demo", "demo")
+    data = random.Random(3).randbytes(100_000)
+    client.upload("update.tar", io.BytesIO(data), len(data))
+    client.close()
+    assert bytes(network.data.got) == data
+    assert network.control.finished
 
 
 def test_closed_port_and_silent_goggles():
