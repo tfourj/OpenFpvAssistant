@@ -1,3 +1,5 @@
+<img src="../src/openfpvassistant/web/icon.svg" alt="OpenFpvAssistant icon" width="72">
+
 # Protocol
 
 Traced from the code of DJI Assistant 2 (Consumer Drones Series) 2.1.43.0 for macOS: `DJIService` and

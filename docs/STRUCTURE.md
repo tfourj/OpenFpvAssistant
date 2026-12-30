@@ -1,3 +1,5 @@
+<img src="../src/openfpvassistant/web/icon.svg" alt="OpenFpvAssistant icon" width="72">
+
 # Structure
 
 | Path | Contents |

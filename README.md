@@ -1,6 +1,12 @@
+<div align="center">
+
+<img src="src/openfpvassistant/web/icon.svg" alt="OpenFpvAssistant icon" width="140">
+
 # OpenFpvAssistant
 
 An open source alternative to DJI's Assistant app, DJI Assistant 2, for FPV goggles.
+
+</div>
 
 **Not affiliated with DJI.** This project is not made, endorsed or supported by DJI. DJI and its product names are
 trademarks of their owner and are used here only to say what the app works with.
@@ -41,7 +47,10 @@ Install** in the app window does the same and downloads the version first if nee
 
 ## Install
 
-Needs Python 3.10 or newer.
+Download the app for macOS on Apple Silicon, Windows or Linux from [Releases](../../releases). It is not signed by Apple
+or Microsoft, so the system warns on the first start. On macOS, allow it under **System Settings > Privacy & Security**.
+
+To run it from source instead, you need Python 3.10 or newer.
 
 ```sh
 python3 -m venv .venv
@@ -111,16 +120,13 @@ which survives a crash. Older entries are in `log.txt.old`, and each file stays 
 ## Build
 
 `.github/workflows/build.yml` builds the app for macOS on Apple Silicon, Windows and Linux. Start it under **Actions**,
-or push a tag like `v0.1.0` to also get a draft release. To build on your own system:
+or push a tag like `v1.0.0` to also get a draft release. To build on your own system:
 
 ```sh
 .venv/bin/pip install -e '.[package]'
 .venv/bin/pyinstaller packaging/app.spec          # on Linux, install 'pywebview[pyside6]' first
 packaging/make_dmg.sh dist OpenFpvAssistant.dmg   # only on macOS
 ```
-
-The builds are not signed by Apple or Microsoft, so the system warns on the first start. On macOS, allow the app under
-**System Settings > Privacy & Security**.
 
 ## Legal
 
@@ -129,8 +135,6 @@ This is not legal advice, and laws differ between countries.
 - The protocol was worked out by studying DJI Assistant 2 so that other software can work with the goggles. Some
   countries allow this for interoperability, such as the EU under Article 6 of Directive 2009/24/EC, with conditions.
 - DJI's terms may still forbid it. Using this app could affect your DJI account or warranty.
-- This is an unofficial project. It is not made, endorsed or supported by DJI, whose names are only used to say what the
-  app works with.
 - This repo has no DJI code, firmware, keys or logos. The app reads what it needs from your own copy of DJI Assistant 2.
 - Downloaded firmware belongs to DJI. Do not share it.
 - Activation goes through DJI's own server with your account. The app does not bypass it.
