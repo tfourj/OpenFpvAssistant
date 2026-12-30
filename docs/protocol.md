@@ -59,7 +59,7 @@ All in command set 0. Replies start with a result byte, 0 means success.
 | `0x08` | `DoUpgradePrepare2` | |
 | `0x09` | `DoUpgradeDataTransmission` | Update, O4 Air Unit |
 | `0x0A` | `DoUpgradeVerify` | Update, O4 Air Unit |
-| `0x0B` | `DoDeviceReboot` | |
+| `0x0B` | `DoDeviceReboot` | After activation, O4 Air Unit |
 | `0x0C` | `GetDeviceStatus` | |
 | `0x32` | Activation, the first payload byte picks the action | Status only |
 | `0x41` | `DoSendUpgradeCtrlCmd` | |
@@ -103,8 +103,8 @@ The updater is module `0x1C`:5.
 3. `0x84` prepares the transfer. With FTP, the reply says where to upload to: the IP address at 1 (4 bytes, lowest
    part first), 2 bytes that are probably the port, and the file name at 7 (64 bytes).
 4. The files go over FTP, or as packets with `0x2A`.
-5. `0x85` starts the update. For a tar it carries the MD5 of the tar. For separate files Assistant leaves it zero, and
-   the Goggles 3 updater does not look at it in modes 4 and 5. The reply is 6 once the update runs, or 0.
+5. `0x85` starts the update. Assistant always leaves the MD5 zero, and the Goggles 3 updater does not look at it in
+   modes 4 and 5. The reply is 6 once the update runs, or 0.
 6. The device reports its progress with `0x42` and restarts on its own. Once it reports the end, Assistant stops the
    reports with `0x41`. It waits up to 20 minutes for each report.
 
@@ -195,36 +195,48 @@ it outside update mode, which does not matter for updates, since the N3 does not
 
 Assistant uses the same update method for the Goggles 3 and N3. The device checks DJI's signatures itself.
 
-`update` accepts a Goggles 3, a Goggles N3, an O4 Air Unit or pretend goggles. The pretend ones follow these notes and so cannot prove them right. The
-goggles' side was read from a Goggles 3. What an N3 did is in the text above. The layout of
-`0x0C` is not known, so it is not sent.
+`update` accepts a Goggles 3, a Goggles N3, an O4 Air Unit or a pretend device. The pretend ones follow these notes and
+so cannot prove them right. The goggles' side was read from a Goggles 3. What an N3 did is in the text above. The
+layout of `0x0C` is not known, so it is not sent.
 
 ### O4 Air Unit
 
-Not tried yet. The steps are from [E3T Flasher](https://e3tfw.aquamc.cc/), a web page that updates these devices. The
-receiving side was compared with the Goggles 3 updater, since an Air Unit's own was not available.
+Not tried yet. The product is `za530`, and its only module is `0802`, which is also the updater, `0x08`:2. Assistant
+updates it with the same code as the goggles. What an Air Unit answers to `0x83` is not known, so this app follows the
+flags in its reply: packets if it offers them, otherwise slow packets.
 
-The product is `za530`, and its only module is `0802`, which is also the updater, `0x08`:2. The module is sent alone,
-without the config:
+For slow packets, Assistant always packs the signed config and the module into one plain tar, config first:
+
+| Step | Command | Payload |
+|---|---|---|
+| Enter | `0x83` | 4 |
+| Prepare | `0x84` | 0, total size of the files (8 bytes), 4 (2 bytes), package type. The size is that of the tar only for package type 3. The reply has the block size at 1 (2 bytes) |
+| Send | `0x09` | 0, block number (4 bytes, from 0), length (2 bytes), data |
+| Start | `0x85` | 16 zero bytes |
+
+Assistant waits for the reply to each block. It has the newest block that arrived at 1 (4 bytes), and Assistant goes on
+after that one. `0xF0` means that a block did not follow the newest one. Other codes end the update.
+
+If an Air Unit refuses mode 4 or offers neither way, this app uses the steps of [E3T Flasher](https://e3tfw.aquamc.cc/),
+a web page that updates these devices. The module is then sent alone, without the config. A low battery or a busy
+device does not lead here:
 
 | Step | Command | Payload |
 |---|---|---|
 | Enter | `0x83` | `00 00`. Bit 2 of the flags in the reply has to be set |
 | Prepare | `0x84` | 1, size of the module (8 bytes), 4 (2 bytes), 0 |
-| Send | `0x09` | 0, block number (4 bytes, from 0), length (2 bytes), up to 1000 bytes |
+| Send | `0x09` | As above, up to 1000 bytes |
 | Start | `0x0A` | 0, MD5 of the module. `0xF7` means that the update runs |
 
-Only blocks that ask for a reply get one. It has the newest block that arrived at 1 (4 bytes). A block that does not
-follow the newest one is always answered, with `0xF0`, and thrown away. This app asks for a reply after every 32 blocks
-and goes on after the block in it.
+On a Goggles 3, two bytes for `0x83` start an internal update, mode 0. There, only blocks that ask for a reply get one,
+and a block that does not follow the newest one is always answered and thrown away. This way asks for a reply after
+every 32 blocks.
 
-Since no config is sent, the one the device keeps may be outdated. This app shows its release only if the module version
-in it is the installed one.
+Since no config is sent this way, the one the device keeps may be outdated. This app shows its release only if the
+module version in it is the installed one.
 
-`0x0A` passes the MD5 on to the same code as `0x85`. An Air Unit may restart before it reports the end. If it sends no
-report for 30 seconds after that, this app compares its version with the one that was sent.
-
-Which module of an Air Unit knows its serial number is not known. Without one, this app does not update it.
+An Air Unit may restart before it reports the end. If it sends no report for 30 seconds after that, this app compares
+its version with the one that was sent.
 
 ### Restarts and failures
 
@@ -238,7 +250,8 @@ From the Goggles 3 updater and its `upgrade.json`. An N3 may differ.
 
 Assistant has no separate repair for these goggles. If their modules do not match, the goggles can ask for a consistency
 update, and Assistant then sends the whole version again. Otherwise installing a version again is the only way it has.
-That needs goggles that still start and answer over USB. Assistant sends `0x0B` only to other devices.
+That needs goggles that still start and answer over USB. Assistant sends the restart command `0x0B` only to other
+devices.
 
 ### Anti-rollback
 
@@ -249,7 +262,8 @@ The level is `antirollback` in the config. The device enforces it, so an app can
 - After a successful update the stored level is raised.
 
 Assistant only leaves versions with a lower level out of its list. This app refuses them before sending anything, if the
-device gave its installed config. `antirollback_ext` has a level for single countries, which this app does not check.
+device gave its installed config. `antirollback_ext` has levels for single countries, such as `cn:0`. Assistant also
+checks the one for the country it is used in. This app does not know the country and leaves that to the device.
 
 | Product | Level in DJI's list on 2026-12-30 |
 |---|---|
@@ -260,8 +274,9 @@ device gave its installed config. `antirollback_ext` has a level for single coun
 
 Steps 1 to 5 activated a Goggles N3 with DJI's server on 2026-12-30, with `00.00.0000` as the release. The N3 sent one
 block, and the signed one was 160 bytes. Step 6 and the refusals are from the code only.
-`activate --demo` runs steps 1 to 5 on pretend goggles, which follow these notes and so cannot prove them right. This
-is protocol 3, which Assistant uses for the Goggles 3 and N3. All messages are command `0x32`, and the first payload
+`activate --demo` runs them on a pretend device, which follows these notes and so cannot prove them right. This is
+protocol 3, which Assistant uses for the Goggles 3, the N3 and the O4 Air Unit. It was not tried on a Goggles 3 or an
+Air Unit yet. All messages are command `0x32`, and the first payload
 byte is the action.
 
 1. The goggles push an activation request (`0x33`).
@@ -272,7 +287,18 @@ byte is the action.
 5. Each block in DJI's reply is written to the goggles as is. DJI's server makes these, so activation can't work
    offline.
 6. Assistant sets the country code. It then restarts only `wm169`, `wm1695_vt`, `za530`, `za5305` and `wa520`, with
-   command `0x38`. The Goggles 3 and N3 are not restarted, and the N3 reported it was activated without a restart.
+   command `0x0B` and 14 zero bytes to `0x08`:1. The Goggles 3 and N3 are not restarted, and the N3 reported it was
+   activated without a restart.
+
+This app does not set the country code. Assistant gets the country from DJI's location lookup, and the code picks the
+radio rules, so a wrong one could change what the radio may do. Goggles get it with `0x63`. The Air Unit gets it with
+command `0x30` of command set 7, sent to `0x09`:0.
+
+| Product | Asked module | Product type | Sub type | Device name |
+|---|---|---|---|---|
+| Goggles N3, `zv300` | `0x1C`:4 | 135 | 156 | `zv300_gl` |
+| Goggles 3, `zv902` | `0x1C`:4 | 153 | 156 | `zv902_gl` |
+| O4 Air Unit, `za530` | `0x08`:4 | 140 | 136 | `za530` |
 
 Request from the goggles, `0x33`:
 
@@ -433,3 +459,25 @@ name.
 - Why `encryption` says AES
 - What the two unknown fields in a block hold
 - Whether an activation can be undone
+- What an O4 Air Unit answers to `0x83`, and which of its modules knows the installed release
+
+## Compared with Assistant
+
+Assistant's side is from its code. No step was tried on an O4 Air Unit, and on a Goggles 3 only the reading was.
+
+| Step | Goggles 3 | O4 Air Unit |
+|---|---|---|
+| USB interface | Matches | Unknown, its product ID was not found. The last row of the USB table is used |
+| Firmware version | Matches, `0x1C`:5 | Matches, `0x08`:2 |
+| Serial number and activation status | Matches, `0x1C`:4 | Matches, `0x08`:4 |
+| Installed release | Matches, `0x0F`:2 | Unknown which module Assistant asks. Without an answer both use `00.00.0000` |
+| Activation messages and server request | Matches | Matches |
+| Country code after activation | Different, not set, see [Activation](#activation) | Different, not set |
+| Restart after activation | Matches, none | Matches, `0x0B` |
+| Enter update mode | Matches, mode 4 | Matches, mode 4. Different if that is refused, see [O4 Air Unit](#o4-air-unit) |
+| Way to send | Different, never FTP, since its server refuses logins | Matches, except for FTP |
+| Packets | Matches for separate files. One tar in packets is refused, since that was not traced | Same |
+| Slow packets | Matches | Matches |
+| Start, reports and end | Matches | Matches. This app also compares the version if the reports stop |
+| Anti-rollback | Different, the level for single countries is not checked | Same |
+| Battery limit | Unknown for Assistant. The device refuses the update itself | Same |
