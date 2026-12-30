@@ -13,6 +13,7 @@ PC = Address(0x0A, 1)
 ANY = Address(0x1F)
 # What Assistant uses when a device does not report its release.
 NO_PACKAGE = "00.00.0000"
+PACKAGE_TRIES = 20
 
 
 @dataclass(frozen=True)
@@ -95,14 +96,20 @@ class Device:
     def close(self):
         self._transport.close()
 
-    def request(self, command, receiver=ANY, timeout=1.0, tries=3):
-        """Send a read command and return (sender, payload) of the matching reply."""
+    def request(self, command, receiver=ANY, timeout=1.0, tries=3, trying=lambda number: None):
+        """Send a read command and return (sender, payload) of the matching reply.
+
+        trying gets the number of each try before it is sent.
+        """
         if not isinstance(command, ReadCommand):
             raise TypeError("only read commands can be sent")
-        return self._exchange(*command.value, receiver, timeout, tries)
+        return self._exchange(*command.value, receiver, timeout, tries, trying)
 
-    def _exchange(self, command_set, number, flags, payload, receiver, timeout=1.0, tries=3):
-        for _ in range(tries):
+    def _exchange(
+        self, command_set, number, flags, payload, receiver, timeout=1.0, tries=3, trying=lambda number: None,
+    ):
+        for current in range(1, tries + 1):
+            trying(current)
             self._sequence = self._sequence % 0xFFFF + 1
             packet = Packet(PC, receiver, self._sequence, flags, command_set, number, payload)
             self._send(packet)
@@ -160,10 +167,14 @@ class Device:
         log.hide(serial)
         return DeviceInfo(board, product, loader, firmware, activated, serial)
 
-    def package(self, product):
+    def package(self, product, progress=lambda text: None):
         """Read the installed release of a known product, as patiently as Assistant does."""
+        def trying(number):
+            progress(f"Asking for the installed firmware, try {number} of {PACKAGE_TRIES}")
+
+        module = MODULES[product].package
         try:
-            return parse_package(self.request(ReadCommand.PACKAGE, MODULES[product].package, 0.5, 20)[1])
+            return parse_package(self.request(ReadCommand.PACKAGE, module, 0.5, PACKAGE_TRIES, trying)[1])
         except DeviceError:
             return NO_PACKAGE
 

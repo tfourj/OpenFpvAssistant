@@ -336,10 +336,28 @@ async function openActivation(device) {
       const button = mainButton("Sign in", () => { $("activation").close(); openSignIn(retry); });
       return showActivation(`Activate ${name}`, false, line("Activation needs your DJI account."), button);
     }
-    const found = await api("activation/check", "POST");
+    const check = api("activation/check", "POST");
+    showReading(name, check, current);
+    const found = await check;
     if (current()) confirmActivation(device, found, current);
   } catch (error) {
     if (current()) showActivation(`Cannot activate ${name}`, false, problem(error), mainButton("Try again", retry));
+  }
+}
+
+/** Shows what is being read until the check has ended. */
+async function showReading(name, check, current) {
+  let reading = true;
+  const ended = () => { reading = false; };
+  check.then(ended, ended);
+  while (reading && current()) {
+    try {
+      const { step } = await api("activation/reading");
+      if (!reading || !current()) return;
+      const hint = step?.includes(" try ") ? line("Not all goggles answer this. It takes up to 10 seconds.") : "";
+      showActivation(`Activate ${name}`, true, line(step ?? "Reading the goggles…"), hint);
+    } catch { /* The check itself reports what went wrong. */ }
+    await new Promise(resolve => setTimeout(resolve, 250));
   }
 }
 

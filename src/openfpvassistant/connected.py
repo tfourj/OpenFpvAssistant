@@ -18,19 +18,21 @@ class Found:
     key: bytes = field(repr=False)
 
 
-def check(device):
+def check(device, progress=lambda text: None):
     """Return the info and release of goggles that can be activated."""
+    progress("Reading the serial number and activation status")
     info = device.check()
     if not info.serial:
         raise DeviceError("cannot read the serial number")
-    return info, device.package(info.product)
+    return info, device.package(info.product, progress)
 
 
-def find(service=None):
+def find(service=None, progress=lambda text: None):
     """Collect everything an activation needs. This sends nothing to DJI and changes nothing."""
+    progress("Reading your account")
     key = signing.read_activation_key(service)
     user_id, source = account.current_user_id(service)
-    result = use_connected(BlockReader, check)
+    result = use_connected(BlockReader, lambda device: check(device, progress))
     if result is None:
         raise DeviceError("no DJI device is connected")
     return Found(*result, source, user_id, key)

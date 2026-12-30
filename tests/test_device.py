@@ -103,3 +103,9 @@ def test_reads_the_installed_release():
 def test_refuses_a_short_release_reply(reply):
     with pytest.raises(DeviceError, match="too short"):
         parse_package(reply)
+
+
+def test_package_reports_each_try():
+    goggles, steps = SimulatedGoggles(), []
+    Device(goggles).package("zv902", steps.append)
+    assert steps == ["Asking for the installed firmware, try 1 of 20"]

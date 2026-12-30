@@ -180,7 +180,7 @@ def real(client, monkeypatch):
     started = []
     info = DeviceInfo("zv300 gl Ver.A", "zv300", None, "10.00.34.34", False, "SERIAL1234")
     found = connected.Found(info, "00.00.0000", "assistant", "private-id", b"private-key")
-    monkeypatch.setattr(connected, "find", lambda service: found)
+    monkeypatch.setattr(connected, "find", lambda service, progress: progress("Reading") or found)
     monkeypatch.setattr(connected, "activate", lambda found, progress: started.append(found))
     return started
 
@@ -190,6 +190,7 @@ def test_activation_starts_once_per_check(client, real):
     found = json.loads(body)
     assert status == 200 and found["package"] is None and found["serial_end"] == "1234"
     assert not any(value in body for value in (b"private-id", b"private-key", b"SERIAL"))
+    assert client("/api/activation/reading")[1] == b'{"step": "Reading"}'
     assert real == []
     assert start(client, "wrong")[0] == 502 and start(client, None)[0] == 502
     assert start(client, found["id"])[0] == 200

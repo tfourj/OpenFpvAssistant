@@ -23,7 +23,7 @@ EXPECTED = (
 )
 MAX_BODY = 16 * 1024
 # The page asks for these again and again while something runs.
-POLLED = ("/api/job", "/api/activation")
+POLLED = ("/api/job", "/api/activation", "/api/activation/reading")
 
 
 class App:
@@ -36,6 +36,7 @@ class App:
         self._job = {"state": "idle"}
         self._found = None
         self._activation = {"state": "idle"}
+        self._reading = None
         self._demo_signed_in = False
         self._demo_goggles = SimulatedGoggles(activated=False, board=b"zv300 gl Ver.A")
 
@@ -160,13 +161,22 @@ class App:
         with self._lock:
             return dict(self._activation)
 
+    def reading(self):
+        with self._lock:
+            return {"step": self._reading}
+
     def check_activation(self):
         """Read what an activation would send. The returned id allows one start."""
+        def progress(step):
+            with self._lock:
+                self._reading = step
+
+        progress("Waiting for the USB connection")
         with self._usb:
             if not self.demo:
-                found = connected.find(self.service)
+                found = connected.find(self.service, progress)
             elif self._demo_signed_in:
-                info, package = connected.check(BlockReader(self._demo_goggles))
+                info, package = connected.check(BlockReader(self._demo_goggles), progress)
                 found = connected.Found(info, package, "app", "demo-user", b"")
             else:
                 raise account.AccountError("sign in first")
@@ -257,6 +267,7 @@ def make_server(app, port=0):
                 r"/api/logs/([0-9]{1,15})": lambda after: {"entries": log.entries(int(after))},
                 r"/api/account": app.account,
                 r"/api/activation": app.activation,
+                r"/api/activation/reading": app.reading,
                 r"/api/firmware/([a-z0-9_-]+)": app.releases,
                 r"/api/firmware/([a-z0-9_-]+)/installed/([0-9.]+)": app.installed,
                 r"/api/firmware/([a-z0-9_-]+)/changes/([0-9.]+)/([0-9.]+)": app.changes,
