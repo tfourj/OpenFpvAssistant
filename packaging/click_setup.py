@@ -52,6 +52,11 @@ def is_checked(name):
 
 
 mode = sys.argv[1]
+if mode == "update":
+    # The app is open, and the installer asks to close it.
+    button = find("OK")
+    ImageGrab.grab().save("setup-close.png")
+    user.PostMessageW(button, CLICK, None, None)
 install = find("Install")
 # It must not start on its own.
 time.sleep(3)

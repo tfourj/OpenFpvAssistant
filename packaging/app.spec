@@ -9,6 +9,7 @@ from PyInstaller.utils.hooks import collect_all
 
 sys.path.insert(0, SPECPATH)
 import notices  # noqa: E402
+import windows_icon  # noqa: E402
 
 NAME = "OpenFpvAssistant"
 root = os.path.dirname(SPECPATH)
@@ -25,6 +26,9 @@ is_test = os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("GITHUB_
 if is_test:
     open(test_build, "w").close()
 icon = os.path.join(root, "src", "openfpvassistant", "web", "icon.png")
+if sys.platform == "win32":
+    icon = os.path.join(workpath, "icon.ico")
+    windows_icon.make(icon)
 # libusb itself is a data file there.
 datas, binaries, hidden = collect_all("libusb_package")
 datas.append((os.path.join(root, "src", "openfpvassistant", "web"), "openfpvassistant/web"))
