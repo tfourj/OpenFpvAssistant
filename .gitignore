@@ -1,0 +1,10 @@
+.DS_Store
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+build/
+dist/
+# DJI's files stay out of this repo
+*.sig
+*.part
