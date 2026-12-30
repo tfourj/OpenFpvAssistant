@@ -13,7 +13,7 @@ trademarks of their owner and are used here only to say what the app works with.
 | Show product, firmware, serial number and activation status | Works |
 | Sign in to a DJI account | Works, with Google's captcha when DJI asks for it |
 | Activate goggles | Works on a Goggles N3, see [how it works](docs/protocol.md#activation) |
-| Install an update | Not included, [traced in part](docs/protocol.md#update) |
+| Install an update | Only on pretend goggles, see [what is known](docs/protocol.md#update) |
 
 ## Compatibility
 
@@ -70,6 +70,7 @@ openfpvassistant activate                         # shows the goggles, then acti
 openfpvassistant activate --check                 # can the key and user ID be read, sends nothing
 openfpvassistant activate --blocks                # send connected goggles your user ID, then stop
 openfpvassistant activate --demo                  # activation on pretend goggles
+openfpvassistant update --demo                    # update on pretend goggles
 openfpvassistant list
 openfpvassistant compare 01.00.1600 01.00.1700
 openfpvassistant download 01.00.1700

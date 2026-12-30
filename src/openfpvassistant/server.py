@@ -11,7 +11,7 @@ from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 
-from . import account, connected, firmware, log, login, signing
+from . import account, connected, firmware, log, login, signing, update
 from .activator import Activator, BlockReader
 from .device import MODULES, NO_PACKAGE, Device, DeviceError, read_connected
 from .simulator import SimulatedGoggles, SimulatedServer
@@ -19,7 +19,7 @@ from .transport import TransportError
 
 EXPECTED = (
     firmware.FirmwareError, signing.SigningError, account.AccountError, login.LoginError,
-    DeviceError, TransportError, OSError,
+    DeviceError, TransportError, update.UpdateError, OSError,
 )
 MAX_BODY = 16 * 1024
 # The page asks for these again and again while something runs.

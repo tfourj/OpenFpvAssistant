@@ -6,6 +6,7 @@ import tarfile
 import pytest
 
 from openfpvassistant import ftp, simulator, update
+from openfpvassistant.cli import main
 from openfpvassistant.device import Device
 from openfpvassistant.simulator import FTP_LOGIN, SimulatedGoggles, SimulatedNetwork
 from openfpvassistant.update import Installer, UpdateError
@@ -186,3 +187,10 @@ def test_upload_name_and_login_are_checked(goggles):
     for name in ("../x", "/x", "a\r\nDELE b", ""):
         with pytest.raises(ftp.FtpError):
             connection.upload(name, io.BytesIO(b""), 0)
+
+
+def test_command_only_runs_on_pretend_goggles(capsys):
+    assert main(["update", "--demo"]) == 0
+    assert "pretend goggles are updated" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        main(["update"])

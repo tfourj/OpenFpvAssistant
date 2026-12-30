@@ -3,10 +3,11 @@ import getpass
 import json
 import os
 import sys
+import tempfile
 import webbrowser
 from dataclasses import asdict
 
-from . import account, activation, connected, firmware, signing, window
+from . import account, activation, connected, firmware, signing, simulator, update, window
 from .activator import Activator, BlockReader
 from .device import NO_PACKAGE, DeviceError, listen_connected, read_connected, use_connected
 from .server import EXPECTED, App, make_server
@@ -124,6 +125,25 @@ def run_activate(args):
     print(f"The pretend {info.product} is activated, nothing was sent to a device or to DJI")
 
 
+def run_update(args):
+    goggles = SimulatedGoggles()
+    shown = None
+
+    def progress(text, percent):
+        nonlocal shown
+        line = text if percent is None else f"{text}: {percent}%"
+        if line != shown:
+            shown = line
+            print(line)
+
+    with tempfile.TemporaryDirectory() as folder:
+        simulator.write_version(folder)
+        package = update.build_package(folder, os.path.join(folder, "package.tar"))
+        installer = update.Installer(goggles, simulator.SimulatedNetwork(goggles), simulator.FTP_LOGIN)
+        installer.install(package, progress=progress)
+    print("The pretend goggles are updated, nothing was sent to a device or to DJI")
+
+
 def describe_push(packet, serial):
     """Describe a pushed packet without showing the nonce, serial number or block contents."""
     text = f"{packet.sender.kind:#04x}:{packet.sender.index} to {packet.receiver.kind:#04x}:{packet.receiver.index}"
@@ -206,6 +226,8 @@ def main(argv=None):
     choice.add_argument("--demo", action="store_true", help="use pretend goggles and a pretend server")
     choice.add_argument("--check", action="store_true", help="only check that the key and user ID can be read")
     choice.add_argument("--blocks", action="store_true", help="send connected goggles your user ID, then stop")
+    install = add("update", run_update, "install made-up firmware on pretend goggles")
+    install.add_argument("--demo", action="store_true", required=True, help="real goggles are not supported yet")
     versions = add("list", run_list, "list firmware versions")
     changes = add("compare", run_compare, "show which modules differ between two versions")
     changes.add_argument("old", type=firmware.check_version)
