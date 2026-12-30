@@ -7,7 +7,7 @@ from urllib.parse import parse_qs
 
 import pytest
 
-from opendjiassistant import account, activation, cli, device, signing, transport
+from opendjiassistant import account, activation, cli, connected, device, signing, transport
 from opendjiassistant.activation import ActivationError
 from opendjiassistant.activation_server import DJI, ActivationServer
 from opendjiassistant.activator import Activator, BlockReader
@@ -215,10 +215,10 @@ def real(monkeypatch):
     pretend, server = goggles(), SimulatedServer()
     monkeypatch.setattr(signing, "read_activation_key", lambda path: server.key)
     monkeypatch.setattr(account, "read_user_id", lambda path: "1234567890")
-    monkeypatch.setattr(cli, "use_connected", lambda kind, action: (pretend.ask(), action(kind(pretend)))[1])
-    monkeypatch.setattr(cli, "ActivationServer", lambda address, key: server if address == DJI else None)
-    monkeypatch.setattr(cli, "BlockReader", lambda device: BlockReader(device, 0.05, 0.05))
-    monkeypatch.setattr(cli, "Activator", lambda device, server: Activator(device, server, 0.05, 0.05))
+    monkeypatch.setattr(connected, "use_connected", lambda kind, action: (pretend.ask(), action(kind(pretend)))[1])
+    monkeypatch.setattr(connected, "ActivationServer", lambda address, key: server if address == DJI else None)
+    monkeypatch.setattr(connected, "BlockReader", lambda device: BlockReader(device, 0.05, 0.05))
+    monkeypatch.setattr(connected, "Activator", lambda device, server: Activator(device, server, 0.05, 0.05))
     return pretend, server
 
 
@@ -245,12 +245,12 @@ def test_real_command_keeps_the_reply_when_a_write_fails(real, monkeypatch, caps
     real[0]._accept_block = lambda payload: REFUSED
     assert cli.main(["activate"]) == 1
     captured = capsys.readouterr()
-    assert "refused an activation block" in captured.err and account.reply_file() in captured.out
+    assert "refused an activation block" in captured.err and account.reply_file() in captured.err
     assert stat.S_IMODE(os.stat(account.reply_file()).st_mode) == 0o600
     assert len(real[1].received) == 1
 
 
 def test_real_command_without_goggles(real, monkeypatch, capsys):
-    monkeypatch.setattr(cli, "use_connected", lambda kind, action: None)
+    monkeypatch.setattr(connected, "use_connected", lambda kind, action: None)
     assert cli.main(["activate"]) == 1
     assert "no DJI device is connected" in capsys.readouterr().err

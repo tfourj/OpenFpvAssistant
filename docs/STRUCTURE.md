@@ -7,6 +7,7 @@
 | `src/opendjiassistant/device.py` | Read requests and their replies |
 | `src/opendjiassistant/activation.py` | Activation messages and server request |
 | `src/opendjiassistant/activator.py` | Runs an activation, or only its first part |
+| `src/opendjiassistant/connected.py` | Checks connected goggles, then activates them |
 | `src/opendjiassistant/activation_server.py` | Posts an activation request to DJI or a test server |
 | `src/opendjiassistant/account.py` | Keeps the DJI user ID, or reads it from Assistant's settings |
 | `src/opendjiassistant/login.py` | Signs in to a DJI account |

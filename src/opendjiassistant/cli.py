@@ -6,8 +6,7 @@ import sys
 import webbrowser
 from dataclasses import asdict
 
-from . import account, activation, firmware, signing
-from .activation_server import DJI, ActivationServer
+from . import account, activation, connected, firmware, signing
 from .activator import Activator, BlockReader
 from .device import NO_PACKAGE, DeviceError, listen_connected, read_connected, use_connected
 from .server import EXPECTED, App, make_server
@@ -84,44 +83,19 @@ def run_sign_out(args):
 
 
 def run_real_activation(args):
-    # Everything that only reads comes first, so a missing part stops this before anything is sent.
-    key = signing.read_activation_key(args.service)
-    user_id, source = account.current_user_id(args.service)
-
     print("Reading the goggles, this can take 10 seconds")
-
-    def check(device):
-        info = device.check()
-        if not info.serial:
-            raise DeviceError("cannot read the serial number")
-        return info, device.package(info.product)
-
-    found = use_connected(BlockReader, check)
-    if found is None:
-        raise DeviceError("no DJI device is connected")
-    info, package = found
-    release = package if package != NO_PACKAGE else f"not reported, DJI gets {package} like from Assistant"
-    print(f"Product: {info.product}\nFirmware: {release}\nSerial number: ends in {info.serial[-4:]}")
-    print(f"Account: {'signed in here' if source == 'app' else 'from DJI Assistant 2'}\n")
+    found = connected.find(args.service)
+    release = found.package
+    if release == NO_PACKAGE:
+        release = f"not reported, DJI gets {release} like from Assistant"
+    print(f"Product: {found.info.product}\nFirmware: {release}\nSerial number: ends in {found.info.serial[-4:]}")
+    print(f"Account: {'signed in here' if found.source == 'app' else 'from DJI Assistant 2'}\n")
     print("This sends the serial number, firmware version and your user ID to DJI and links")
     print("the goggles to that account. It probably cannot be undone.")
     if input("Type activate to go on: ").strip() != "activate":
         print("Stopped, nothing was sent to DJI")
         return
-
-    saved = account.reply_file()
-    server = ActivationServer(DJI, key)
-
-    def keep(reply):
-        account.write_private(saved, reply)
-        print(f"DJI accepted the request, its reply is kept in {saved} until the goggles are activated")
-
-    def activate(device):
-        return device.activate(user_id, print, info.serial, package, keep)
-
-    if use_connected(lambda transport: Activator(transport, server), activate) is None:
-        raise DeviceError("the goggles were disconnected, nothing was sent to DJI")
-    os.remove(saved)
+    connected.activate(found, print)
     print("The goggles report they are activated. Restart them now")
 
 
