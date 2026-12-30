@@ -67,6 +67,10 @@ All in command set 0. Replies start with a result byte, 0 means success.
 | `0x5B` | `DoFtpSwitchCmd` | |
 | `0x62` | `GetPackVersion` | |
 | `0x63` | `SetContryCode` | |
+| `0x82` | `DoDeviceRegisterAck` | |
+| `0x83` | `DoEnterUpgrade` | Update |
+| `0x84` | `DoNegotiateUpgradeInfo` | Update |
+| `0x85` | `DoCheckAndUpgrade` | Update |
 
 Version reply: board name at 2 (16 bytes), loader version at 18, firmware version at 22, flags at 26. The firmware
 version is that of module `2805`, not of the whole package.
@@ -82,27 +86,38 @@ serial number's length is at 19 and the serial number at 20.
 
 ## Update
 
-From the code of Assistant and of the updater on a Goggles 3 with 01.00.1600. Only `0x07`, `0x08` and sending the config
-with `0x2A` were tried, on a Goggles N3 with 01.00.0100.
+From the code of Assistant and of the updater on a Goggles 3 with 01.00.1600. Only sending files with `0x2A` was tried
+on a Goggles N3 with 01.00.0100, after the older `0x07` and `0x08`. `0x83`, `0x84` and `0x85` were not tried yet.
 The updater is module `0x1C`:5.
 
-1. `0x07` enters update mode. Two bytes of flags in the reply say which transfers work: bit 0 is FTP, bit 1 packets
+1. `0x83` enters update mode. Two bytes of flags in the reply say which transfers work: bit 0 is FTP, bit 1 packets
    and bit 2 slow packets. A third byte is the package type, 1 if it is missing.
 2. With package type 3, the signed config and all modules are packed into one tar. Otherwise the config is sent first
    and then every module on its own.
-3. `0x08` prepares the transfer. With FTP, the reply says where to upload to: the IP address at 1 (4 bytes, lowest
+3. `0x84` prepares the transfer. With FTP, the reply says where to upload to: the IP address at 1 (4 bytes, lowest
    part first), 2 bytes that are probably the port, and the file name at 7 (64 bytes).
 4. The files go over FTP, or as packets with `0x2A`.
-5. `0x0A` starts the check on the device. For a tar it carries the MD5 of the tar. For separate files Assistant leaves
-   it zero, and the Goggles 3 updater does not look at it in modes 4 and 5.
+5. `0x85` starts the update. For a tar it carries the MD5 of the tar. For separate files Assistant leaves it zero, and
+   the Goggles 3 updater does not look at it in modes 4 and 5. The reply is 6 once the update runs, or 0.
 6. The device reports its progress with `0x42` and restarts on its own. Once it reports the end, Assistant stops the
    reports with `0x41`. It waits up to 20 minutes for each report.
 
 | Command | Size | Payload |
 |---|---|---|
-| `0x07` | 9 | Action 0, upgrade mode, then zeros. Assistant sends mode 4, or 5 to force an update |
-| `0x08` | 13 | 0, total size at 1 (8 bytes), the chosen transfer flag at 9 (2 bytes), package type at 11, 0 |
-| `0x0A` | 17 | 0, then the MD5 |
+| `0x83` | 1 | Mode. Assistant sends 4, or 5 to force an update |
+| `0x84` | 12 | 0, total size at 1 (8 bytes), the chosen transfer flag at 9 (2 bytes), package type at 11 |
+| `0x85` | 16 | The MD5 |
+
+`0x83` and `0x84` can also answer `0xC8`, then Assistant asks again after a second, or `0xC7`, then it waits and goes on.
+The seconds to wait are at 3 in the reply to `0x83` and at 1 in the one to `0x84`, 8 bytes each. `0xCC` means that the
+battery is too low.
+
+`0x07`, `0x08` and `0x0A` are the older versions and do not work for this. On a Goggles 3, `0x07` always starts an
+internal update, mode 0. `0x0A` then checks the MD5 of an internal package that does not exist here, and answers `0x01`
+for that and most other errors. An N3 took all files of 01.00.0900 and then answered `0x0A` with `0x01`.
+
+The goggles also push `0x82` with 64 bytes every second to register with the computer. Assistant answers with its name
+and an ID. This app does not. On a Goggles 3, the update commands do not depend on it.
 
 A Goggles N3 answered `0x07` with `00 02 00` after 1.5 seconds, so it only takes packets, with package type 1. No new
 network link showed up on the Mac within 12 seconds. The Goggles 3 settings name `192.168.60.2` and
@@ -138,7 +153,7 @@ adds 256 with every report without losses.
 A Goggles N3 took its config of 3360 bytes in blocks of 980, with a window of 5000. The option was
 missing then and no reports came, so the reply to the end was the only sign that the file arrived. That was `0xF2` with a
 block left out and `0xF5` without any blocks. The file can then be started again. The module of 222 MB stalled without the
-option. Sending it with the option has not been tried on an N3 yet.
+option. With it, the reports came and all 222 MB arrived in 33 seconds.
 
 The N3 has a USB network interface of the RNDIS kind, interfaces 0 and 1. macOS has no driver for it, so Assistant comes
 with the HoRNDIS kernel extension. This app talks to the interface directly instead, with its own small TCP client.
@@ -147,7 +162,7 @@ The goggles are `192.168.60.2` and the computer can use any other address there.
 outside update mode. On the N3 it greets with `220 Hello!`. Uploading was not tried.
 
 Entering clears the leftovers of earlier updates. There is no command to leave: the state is only kept in memory, so a
-restart ends it. The Goggles 3 settings have no timeout for it, and a new `0x07` is accepted meanwhile.
+restart ends it. The Goggles 3 settings have no timeout for it, and a new `0x83` is accepted meanwhile.
 
 A progress report has 3 bytes and then 8 for every module:
 
@@ -171,7 +186,7 @@ it outside update mode, which does not matter for updates, since the N3 does not
 Assistant uses the same update method for the Goggles 3 and N3. The device checks DJI's signatures itself.
 
 `update` accepts a Goggles N3 or pretend goggles. The pretend ones follow these notes and so cannot prove them right. The
-goggles' side was read from a Goggles 3. On an N3, modules and everything from `0x0A` on were not tried. The layout of
+goggles' side was read from a Goggles 3. On an N3, `0x83`, `0x84`, `0x85` and everything after them were not tried. The layout of
 `0x0C` is not known, so it is not sent.
 
 ### Restarts and failures
