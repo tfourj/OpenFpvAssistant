@@ -14,7 +14,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 
-from . import log
+from . import log, outgoing
 from .signing import HOST
 
 VERSION = re.compile(r"\d{1,4}(\.\d{1,4}){1,3}")
@@ -87,7 +87,7 @@ def _open(path, query, headers=None):
     log.add("web", f"GET {HOST}{path} {shown}")
     request = urllib.request.Request(f"{HOST}{path}?{urllib.parse.urlencode(query)}", headers=headers or {})
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+        with outgoing.open_request(request, TIMEOUT) as response:
             log.add("web", f"reply from {path}: HTTP {response.status}")
             yield response
     except urllib.error.HTTPError as e:

@@ -8,10 +8,12 @@ import traceback
 import webbrowser
 from dataclasses import asdict
 
-from . import about, account, activation, assistant, connected, firmware, log, signing, simulator, update, window
+from . import about, account, activation, assistant, connected, firmware, log, outgoing
+from . import signing, simulator, update, window
 from .activator import Activator, BlockReader
 from .device import NO_PACKAGE, DeviceError, listen_connected, read_connected, use_connected
 from .server import EXPECTED, App, make_server
+from .settings import Settings
 from .simulator import SimulatedServer
 
 
@@ -302,6 +304,7 @@ def main(argv=None):
     if not getattr(args, "demo", False):
         log.save_to(account.log_file())
     log.add("app", f"started {args.command}")
+    outgoing.choose(Settings(account.settings_file()).get())
     try:
         args.action(args)
     except EXPECTED as e:

@@ -3,11 +3,12 @@ import os
 
 import pytest
 
-from openfpvassistant import account, assistant, log, releases, server
+from openfpvassistant import account, assistant, log, outgoing, releases, server
 from openfpvassistant.cache import Cache
 from openfpvassistant.settings import Settings
 
 DEFAULTS = {"find": True, "choose": False, "updates": True, "beta": False, "skipped": None, "driver": "auto"}
+DEFAULTS |= outgoing.DEFAULTS
 
 
 def ask(client, path, method="GET"):

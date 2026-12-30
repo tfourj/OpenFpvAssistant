@@ -4,7 +4,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from openfpvassistant import account, assistant, log, signing, windriver
+from openfpvassistant import account, assistant, log, outgoing, signing, windriver
 from openfpvassistant.server import App, make_server
 
 
@@ -27,6 +27,12 @@ def empty_log(monkeypatch):
 @pytest.fixture(autouse=True)
 def automatic_driver(monkeypatch):
     monkeypatch.setattr(windriver, "_chosen", windriver.AUTO)
+
+
+@pytest.fixture(autouse=True)
+def default_requests(monkeypatch):
+    monkeypatch.setattr(outgoing, "_chosen", dict(outgoing.DEFAULTS))
+    monkeypatch.setattr(account, "_captcha_device_id", None)
 
 
 @pytest.fixture

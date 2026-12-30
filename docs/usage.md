@@ -111,6 +111,19 @@ Signing in sends the email and password once to DJI's account server. Only the u
 choose one from the account menu in the app window. If DJI asks for a captcha, solve it in the app window. It comes
 from DJI and Google, and only Google's kind is supported.
 
+## Web requests
+
+Under **Web requests** in **Settings**, choose what DJI and GitHub can see. The commands use the same choices.
+
+- **User agent** goes with every request. By default it is the one of Chrome on a Mac. Only the check for app updates and
+  new Zadig versions says `OpenFpvAssistant`.
+- **Proxy** hides your IP address from them. Only HTTP proxies without a password work, not SOCKS. If the proxy cannot be
+  reached, the request fails instead of going around it. Without one, the system's proxy is used, except for activation.
+- **New device ID for each sign in** sends DJI another random ID each time. DJI may ask for a captcha more often.
+
+The captcha page uses none of these. DJI still gets your account when you sign in, and the serial number and user ID when
+you activate a device.
+
 ## App updates
 
 The app window asks GitHub for a newer version when it starts and offers to open its page. Nothing is downloaded or

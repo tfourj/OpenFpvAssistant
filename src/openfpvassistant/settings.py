@@ -3,16 +3,26 @@
 import json
 import threading
 
-from . import log
+from . import log, outgoing
 from .account import write_private
 
 
 DRIVERS = ("auto", "winusb", "dji")
+CHECKS = {"user_agent": outgoing.check_user_agent, "proxy": outgoing.check_proxy}
+
+
+def _is_checked(check, value):
+    try:
+        return isinstance(value, str) and check(value) == value
+    except outgoing.RequestError:
+        return False
 
 
 def _is_valid(name, value):
     if name == "driver":
         return value in DRIVERS
+    if name in CHECKS:
+        return value is None or _is_checked(CHECKS[name], value)
     return type(value) is (str if name == "skipped" else bool)
 
 
@@ -23,6 +33,8 @@ class Settings:
         self._path = path
         self._lock = threading.Lock()
         self._values = {"find": True, "choose": False, "updates": True, "beta": beta, "skipped": None, "driver": "auto"}
+        # A demo has no path, but its requests use what was chosen before.
+        self._values |= outgoing.chosen()
         for name, value in self._load().items():
             if name in self._values and _is_valid(name, value):
                 self._values[name] = value

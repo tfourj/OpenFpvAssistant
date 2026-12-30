@@ -8,12 +8,15 @@ import struct
 import sys
 import uuid
 
-from . import log, login, signing
+from . import log, login, outgoing, signing
 from .activation import check_user_id
 from .aes import decrypt
 
 SETTINGS = "~/Library/Preferences/com.dji-dji-assistant-2-consumer.Accounts.plist"
 LOAD_PROFILE = b"__ZN8DJILogin17load_user_profileEv"
+
+# The device ID of a sign in that waits for its captcha, if it is only used once.
+_captcha_device_id = None
 
 
 class AccountError(Exception):
@@ -86,10 +89,26 @@ def shorten(name):
     return f"{name[:2] if len(name) > 4 else name[:1]}•••{at}{host}"
 
 
+def _sign_in_as_new(name, password, key, solved):
+    """Sign in with a device ID that is not used again, except to go on after a captcha."""
+    global _captcha_device_id
+    device_id = _captcha_device_id if solved and _captcha_device_id else str(uuid.uuid4())
+    _captcha_device_id = None
+    try:
+        return login.sign_in(name, password, device_id, key, solved)
+    except login.CaptchaNeeded:
+        _captcha_device_id = device_id
+        raise
+
+
 def sign_in(name, password, service=None, solved=None):
     """Sign in to DJI and save the user ID and shortened name, never the password, full name or login token."""
     key = login.read_login_key(service)
-    # DJI expects the same device ID each time, so a random one is kept.
+    if outgoing.chosen()["new_device_id"]:
+        user_id = _sign_in_as_new(name, password, key, solved)
+        _save({"user_id": user_id, "name": shorten(name)})
+        return
+    # As with Assistant, the device ID stays the same, but it is a random one.
     device_id = _load().get("device_id")
     if not isinstance(device_id, str) or not device_id:
         device_id = str(uuid.uuid4())

@@ -5,18 +5,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import log
+from . import log, outgoing
 from .activation import ActivationError
 
 DJI = "https://active.dji.com"
 PATH = "/api/v3/eagle/activation"
 MAX_REPLY = 1024 * 1024
 TIMEOUT = 30.0
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args):
-        return None
 
 
 class ActivationServer:
@@ -27,15 +22,15 @@ class ActivationServer:
             raise ValueError("activation requests can only go to DJI or to a server on this computer")
         self.key = key
         self._url = (DJI if self.is_dji else f"http://127.0.0.1:{parts.port or 80}") + PATH
-        # Without a proxy or redirects, the request cannot end up anywhere else.
-        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
 
     def post(self, body, headers):
         """Send the request once. It is never repeated, since the first one may have counted."""
         log.add("web", f"POST {self._url}, {len(body)} bytes")
         request = urllib.request.Request(self._url, data=body, headers=headers, method="POST")
         try:
-            with self._opener.open(request, timeout=TIMEOUT) as response:
+            # Without redirects or a proxy the user did not choose here, the request cannot end up anywhere else.
+            options = {"redirects": False, "system_proxy": False, "chosen_proxy": self.is_dji}
+            with outgoing.open_request(request, TIMEOUT, **options) as response:
                 raw = response.read(MAX_REPLY + 1)
         except urllib.error.HTTPError as e:
             e.close()
