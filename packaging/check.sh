@@ -1,6 +1,9 @@
 #!/bin/bash
-# Starts the built app without a device: packaging/check.sh DIST
+# Starts the built app on GitHub, where no device is connected: packaging/check.sh DIST
 set -euo pipefail
+
+# It would read a device that is connected.
+if [ -z "${CI:-}" ]; then echo "only runs on GitHub" >&2; exit 1; fi
 
 case "$(uname -s)" in
   Darwin)
