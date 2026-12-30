@@ -82,7 +82,8 @@ serial number's length is at 19 and the serial number at 20.
 
 ## Update
 
-From the code of Assistant and of the updater on a Goggles 3 with 01.00.1600. Only `0x07` was tried, on a Goggles N3.
+From the code of Assistant and of the updater on a Goggles 3 with 01.00.1600. Only `0x07`, `0x08` and sending the config
+with `0x2A` were tried, on a Goggles N3 with 01.00.0100.
 The updater is module `0x1C`:5.
 
 1. `0x07` enters update mode. Two bytes of flags in the reply say which transfers work: bit 0 is FTP, bit 1 packets
@@ -129,6 +130,10 @@ answer no request, so only their length tells them apart:
 
 The goggles only keep one window of blocks after the first missing one. Missing blocks at the very end are not listed.
 
+A Goggles N3 took its config of 3360 bytes in blocks of 980, with a window of 5000. It sent no reports, so the reply to
+the end is the only sign that such a small file arrived. That was `0xF2` with a block left out and `0xF5` without any
+blocks. The file can then be started again. Whether an N3 reports on larger files is not known.
+
 The N3 has a USB network interface of the RNDIS kind, interfaces 0 and 1. macOS has no driver for it, so Assistant comes
 with the HoRNDIS kernel extension. This app talks to the interface directly instead, with its own small TCP client.
 
@@ -160,8 +165,8 @@ it outside update mode, which does not matter for updates, since the N3 does not
 Assistant uses the same update method for the Goggles 3 and N3. The device checks DJI's signatures itself.
 
 `update --demo` sends the config and modules as packets to pretend goggles, which follow these notes and so cannot prove
-them right. Real goggles are refused. The goggles' side was read from a Goggles 3, and nobody checked that an N3 does the
-same. The layout of `0x0C` is not known, so it is not sent.
+them right. Real goggles are refused. The goggles' side was read from a Goggles 3. On an N3, modules and everything from
+`0x0A` on were not tried. The layout of `0x0C` is not known, so it is not sent.
 
 ## Activation
 
