@@ -12,7 +12,7 @@ from importlib import resources
 
 from . import account, connected, firmware, login, signing
 from .activator import Activator, BlockReader
-from .device import NO_PACKAGE, Device, DeviceError, read_connected
+from .device import MODULES, NO_PACKAGE, Device, DeviceError, read_connected
 from .simulator import SimulatedGoggles, SimulatedServer
 from .transport import TransportError
 
@@ -87,6 +87,25 @@ class App:
             module = after.modules.get(name) or before.modules[name]
             modules.append({"id": name, "state": state, "version": module.version, "size": module.size})
         return {"modules": modules}
+
+    def installed(self, product, version):
+        """Say which release the goggles' firmware module belongs to."""
+        firmware.check_version(version)
+        if product not in MODULES:
+            raise firmware.FirmwareError(f"the firmware module of {product} is not known")
+        address = MODULES[product].firmware
+        name = f"{address.kind:02d}{address.index:02d}"
+        value = signing.read_signing_value(self.service)
+
+        def part_version(release):
+            module = firmware.fetch_config(product, release, value)[1].modules.get(name)
+            if module is None:
+                raise firmware.FirmwareError(f"{release} does not list module {name}")
+            return module.version
+
+        releases = firmware.fetch_releases(product, value)
+        before, after, exact = firmware.find_release(releases, version, part_version)
+        return {"before": before, "after": after, "exact": exact}
 
     def job(self):
         with self._lock:
@@ -221,6 +240,7 @@ def make_server(app, port=0):
                 r"/api/account": app.account,
                 r"/api/activation": app.activation,
                 r"/api/firmware/([a-z0-9_-]+)": app.releases,
+                r"/api/firmware/([a-z0-9_-]+)/installed/([0-9.]+)": app.installed,
                 r"/api/firmware/([a-z0-9_-]+)/changes/([0-9.]+)/([0-9.]+)": app.changes,
             })
 

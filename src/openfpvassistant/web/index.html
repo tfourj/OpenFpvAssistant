@@ -249,14 +249,28 @@ function closeProduct() {
 }
 
 function showDetails(device) {
-  $("details").replaceChildren(deviceDetails(device));
+  const release = make("dd", { textContent: device.firmware ? "Checking…" : "Unknown" });
+  $("details").replaceChildren(deviceDetails(device, release));
+  if (device.firmware) showRelease(device, release);
   if (device.activated !== false) return;
   const button = make("button", { className: "main", textContent: "Activate" });
   button.onclick = () => openActivation(device);
   $("details").append(button);
 }
 
-function deviceDetails(device) {
+async function showRelease(device, target) {
+  try {
+    const { before, after, exact } = await api(`firmware/${device.product}/installed/${device.firmware}`);
+    if (exact) target.textContent = before;
+    else if (before && after) target.textContent = `Between ${before} and ${after}`;
+    else if (after) target.textContent = `Older than ${after}`;
+    else target.textContent = before ? `Newer than ${before}` : "Unknown";
+  } catch {
+    target.textContent = "Unknown";
+  }
+}
+
+function deviceDetails(device, release) {
   const activated = device.activated === null ? "Unknown" : device.activated ? "Yes" : "No";
   const list = make("dl");
   const rows = [["Firmware module", device.firmware ?? "Unknown"], ["Activated", activated],
@@ -264,6 +278,7 @@ function deviceDetails(device) {
   for (const [label, value] of rows) {
     list.append(make("div", {}, make("dt", { textContent: label }), make("dd", { textContent: value })));
   }
+  list.prepend(make("div", {}, make("dt", { textContent: "Firmware" }), release));
   return list;
 }
 

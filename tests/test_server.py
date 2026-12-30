@@ -195,3 +195,21 @@ def test_activation_needs_the_token_and_post(client, real):
     assert client("/api/activation/start", "POST", body, **{"X-Token": "wrong"})[0] == 403
     assert client("/api/activation/start")[0] == 404
     assert real == []
+
+
+@pytest.mark.parametrize("version, expected", [
+    ("10.00.67.17", ["01.00.1600", None, True]), ("10.00.34.34", [None, "01.00.0200", False]),
+    ("10.00.60.00", ["01.00.0200", "01.00.1600", False]), ("10.00.70.00", ["01.00.1700", None, False]),
+])
+def test_installed_release(client, monkeypatch, version, expected):
+    parts = {"01.00.1700": "10.00.69.07", "01.00.1600": "10.00.67.17", "01.00.0200": "10.00.37.48"}
+
+    def config(product, release, value):
+        module = firmware.Module("2805", parts[release], "a.sig", 1, "x", "x")
+        return b"", firmware.Config(release, {"2805": module})
+
+    monkeypatch.setattr(firmware, "fetch_releases", lambda *args: [firmware.Release(v, "", "") for v in parts])
+    monkeypatch.setattr(firmware, "fetch_config", config)
+    status, body = client(f"/api/firmware/zv300/installed/{version}")
+    assert status == 200 and list(json.loads(body).values()) == expected
+    assert client("/api/firmware/other/installed/1.0")[0] == 502

@@ -174,6 +174,27 @@ def fetch_config(product, version, signing_value):
     return raw, config
 
 
+def find_release(releases, installed, part_version):
+    """Find the release an installed part belongs to, from DJI's list with the newest first.
+
+    part_version(release) reads the same part's version in a release. It rises with every
+    release, so only a few of them have to be read. Returns the releases before and after the
+    part, None where the list ends, and whether the first one is an exact match.
+    """
+    versions = [r.version for r in reversed(releases)]
+    low, high = 0, len(versions)
+    while low < high:
+        middle = (low + high) // 2
+        found = part_version(versions[middle])
+        if found == installed:
+            return versions[middle], None, True
+        if version_key(found) < version_key(installed):
+            low = middle + 1
+        else:
+            high = middle
+    return versions[low - 1] if low else None, versions[low] if low < len(versions) else None, False
+
+
 def compare(old, new):
     """Return (module id, state) pairs, where state is same, changed, added or removed."""
     result = []
