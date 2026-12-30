@@ -205,6 +205,7 @@
 <div class="bar"><div>
   <div class="brand"><b>OpenFpv</b>Assistant</div>
   <div class="tools">
+    <button id="add-files" data-icon="failed" hidden>Add DJI files</button>
     <button id="show-logs" data-icon="logs" aria-expanded="false" aria-controls="logs">Logs</button>
     <div class="menu">
       <button id="account" hidden></button>
@@ -264,6 +265,11 @@
   <button id="sign-in-close" class="plain close" aria-label="Close">✕</button>
   <h2 id="sign-in-title">Sign in to your DJI account</h2>
   <div id="sign-in-form"></div>
+</dialog>
+<dialog id="files" aria-labelledby="files-title">
+  <button id="files-close" class="plain close" aria-label="Close">✕</button>
+  <h2 id="files-title">Files from DJI needed</h2>
+  <div id="files-body" class="steps" aria-live="polite"></div>
 </dialog>
 <dialog id="activation" aria-labelledby="activation-title">
   <button id="activation-close" class="plain close" aria-label="Close">✕</button>
@@ -1109,6 +1115,66 @@ function signInForm(then) {
   return form;
 }
 
+const pause = time => new Promise(resolve => setTimeout(resolve, time));
+
+/** Shows what the app needs from DJI Assistant 2 until it is there. */
+function showFiles(job) {
+  $("add-files").hidden = job.ready;
+  if (job.ready) {
+    $("files").close();
+    return;
+  }
+  if (!$("files").open) $("files").showModal();
+  // Closing the dialog does not stop a download.
+  if (job.state === "running") {
+    if (!$("files-body").querySelector("progress")) followFiles(job);
+    return;
+  }
+  const picker = make("input", { type: "file", accept: ".pkg", hidden: true });
+  picker.onchange = () => sendInstaller(picker.files[0]);
+  const get = mainButton("Get from DJI", async () => {
+    get.disabled = pick.disabled = true;
+    try { followFiles(await api("assistant/download", "POST")); }
+    catch (error) { showFiles({ ready: false, error: error.message }); }
+  });
+  const pick = make("button", { textContent: "Choose .pkg file", onclick: () => picker.click() });
+  $("files-body").replaceChildren(
+    line("Firmware, sign in and activation need two files from DJI Assistant 2 for macOS. They are only read."),
+    ...(job.error ? [problem({ message: job.error })] : []), get, pick, picker);
+}
+
+async function followFiles(job) {
+  try {
+    const size = line("");
+    const cancel = make("button", { textContent: "Cancel" });
+    cancel.onclick = () => { cancel.disabled = true; api("assistant/cancel", "POST").catch(() => {}); };
+    $("files-body").replaceChildren(make("progress"), size, cancel);
+    while (job.state === "running") {
+      size.textContent = `Downloading, ${megabytes(job.size)}`;
+      await pause(500);
+      job = await api("assistant");
+    }
+    filesChanged(job);
+  } catch (error) { showFiles({ ready: false, error: error.message }); }
+}
+
+async function sendInstaller(file) {
+  if (!file) return;
+  $("files-body").replaceChildren(make("progress"), line(`Reading ${file.name}`));
+  try {
+    const headers = { "X-Token": token };
+    const reply = await fetch("/api/assistant/installer", { method: "POST", headers, body: file });
+    const result = await reply.json();
+    filesChanged(reply.ok ? result : { ready: false, error: result.error });
+  } catch (error) { showFiles({ ready: false, error: error.message }); }
+}
+
+function filesChanged(job) {
+  showFiles(job);
+  if (job.ready) api("account").then(showAccount, () => {});
+  if (job.ready && !$("product").hidden) loadFirmware(product, shown);
+}
+
 let lastEntry = 0;
 let logTimer = null;
 
@@ -1175,6 +1241,8 @@ $("update-close").onclick = () => $("update").close();
 $("update").oncancel = event => { if (updateLocked) event.preventDefault(); };
 // Browsers can close a dialog on a second Escape without asking.
 $("update").onclose = () => { if (updateLocked && !$("update").open) $("update").showModal(); };
+$("files-close").onclick = () => $("files").close();
+$("add-files").onclick = () => api("assistant").then(showFiles, () => {});
 $("sign-in-close").onclick = () => $("sign-in").close();
 // Nothing typed stays behind in a closed dialog.
 $("sign-in").onclose = () => $("sign-in").open || $("sign-in-form").replaceChildren();
@@ -1188,6 +1256,7 @@ document.addEventListener("keydown", event => {
   showMenu(false);
   showTasks(false);
 });
+api("assistant").then(showFiles, () => {});
 api("account").then(showAccount, () => showAccount({ source: null }));
 loadDevice();
 api("downloads").then(reply => showDownloads(reply.downloads), () => {});
