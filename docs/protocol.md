@@ -101,6 +101,7 @@ From the code of Assistant and of the updater on a Goggles 3 with 01.00.1600. Th
 | 01.00.0100 | 01.00.0900 | macOS |
 | 01.00.0900 | 01.00.1000 | Windows, driver from DJI Assistant 2 |
 | 01.00.1000 | 01.00.0900 | Windows, WinUSB |
+| 01.00.0900 | 01.00.1500 | Linux |
 
 The updater is module `0x1C`:5.
 
