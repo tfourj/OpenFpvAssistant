@@ -6,7 +6,7 @@ import struct
 import time
 from dataclasses import dataclass
 
-from . import log
+from . import firmware, log
 from .duml import NEEDS_REPLY, Address, Decoder, Packet
 from .transport import StuckError, TransportError, find_ports, reset_stuck
 
@@ -15,6 +15,9 @@ ANY = Address(0x1F)
 # What Assistant uses when a device does not report its release.
 NO_PACKAGE = "00.00.0000"
 PACKAGE_TRIES = 3
+# Asks for a part of the installed config. A Goggles 3 never sends more than this at once.
+CONFIG, CONFIG_PART = 1, 256
+MAX_CONFIG = 256 * 1024
 
 
 @dataclass(frozen=True)
@@ -66,8 +69,8 @@ def parse_version(payload):
     if len(payload) < 26:
         raise DeviceError("the version reply is too short")
     board = payload[2:18].split(b"\0")[0].decode("ascii", "replace").strip()
-    loader, firmware = struct.unpack_from("<II", payload, 18)
-    return board, format_version(loader), format_version(firmware)
+    loader, version = struct.unpack_from("<II", payload, 18)
+    return board, format_version(loader), format_version(version)
 
 
 def parse_activation(payload):
@@ -86,6 +89,17 @@ def parse_package(payload):
         raise DeviceError("the release reply is too short")
     last, third, second, first = payload[9:13]
     return f"{first:02d}.{second:02d}.{third:02d}{last:02d}"
+
+
+def parse_config_part(payload):
+    """Return a part of the installed config and how many bytes are left after it."""
+    if len(payload) < 9:
+        raise DeviceError("the config reply is too short")
+    size, left = struct.unpack_from("<II", payload, 1)
+    part = payload[9:9 + size]
+    if not size or len(part) != size:
+        raise DeviceError("the config reply is not complete")
+    return part, left
 
 
 class Device:
@@ -166,15 +180,15 @@ class Device:
         product = product_id(board)
         modules = MODULES.get(product, Modules(sender, sender, sender))
         try:
-            loader, firmware = parse_version(self.request(ReadCommand.VERSION, modules.firmware)[1])[1:]
+            loader, version = parse_version(self.request(ReadCommand.VERSION, modules.firmware)[1])[1:]
         except DeviceError:
-            loader = firmware = None
+            loader = version = None
         try:
             activated, serial = parse_activation(self.request(ReadCommand.ACTIVATION, modules.activation)[1])
         except DeviceError:
             activated = serial = None
         log.hide(serial)
-        return DeviceInfo(board, product, loader, firmware, activated, serial)
+        return DeviceInfo(board, product, loader, version, activated, serial)
 
     def package(self, product, progress=lambda text: None):
         """Read the installed release of a known product."""
@@ -186,6 +200,25 @@ class Device:
             return parse_package(self.request(ReadCommand.PACKAGE, module, 0.5, PACKAGE_TRIES, trying)[1])
         except DeviceError:
             return NO_PACKAGE
+
+
+    def installed(self, product):
+        """Read the config of the installed version from a known product, None if it does not give one."""
+        data, left = b"", 1
+        try:
+            while left:
+                if len(data) > MAX_CONFIG:
+                    raise DeviceError("the installed config is too large")
+                request = struct.pack("<BII", CONFIG, len(data), CONFIG_PART)
+                reply = self._exchange(0, 0x4F, NEEDS_REPLY, request, MODULES[product].firmware, tries=2)[1]
+                part, left = parse_config_part(reply)
+                data += part
+            config = firmware.parse_installed(data)
+        except (DeviceError, firmware.FirmwareError) as e:
+            log.add("usb", f"cannot read the installed config: {e}")
+            return None
+        log.add("usb", f"installed is {config.version} for {config.product}, anti-rollback level {config.rollback}")
+        return config
 
 
 class Listener(Device):

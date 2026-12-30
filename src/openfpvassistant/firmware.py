@@ -57,6 +57,8 @@ class Config:
     version: str
     modules: dict
     product: str = ""
+    # Devices refuse versions with a lower level than theirs. None if the config does not tell.
+    rollback: int | None = None
 
 
 def check_product(product):
@@ -140,7 +142,18 @@ def parse_config(raw):
         raise FirmwareError("the config is incomplete")
     if raw[0x2C:0x30] != b"\0" * 4:
         raise FirmwareError("the config is encrypted")
-    payload = raw[start:start + payload_size]
+    return _parse_xml(raw[start:start + payload_size])
+
+
+def parse_installed(raw):
+    """Read the config a device keeps of its installed version, which may come with or without the signed header."""
+    start, end = raw.find(b"<dji"), raw.find(b"</dji>")
+    if not 0 <= start < end:
+        raise FirmwareError("the installed config has no version")
+    return _parse_xml(raw[start:end + len(b"</dji>")])
+
+
+def _parse_xml(payload):
     if b"<!DOCTYPE" in payload or b"<!ENTITY" in payload:
         raise FirmwareError("the config has unexpected XML declarations")
     try:
@@ -151,7 +164,11 @@ def parse_config(raw):
     if release is None:
         raise FirmwareError("the config has no release")
     modules = [_parse_module(m) for m in release.iter("module")]
-    return Config(release.get("version", ""), {m.id: m for m in modules}, device.get("id", ""))
+    rollback = release.get("antirollback", "")
+    return Config(
+        release.get("version", ""), {m.id: m for m in modules}, device.get("id", ""),
+        int(rollback) if rollback.isdecimal() else None,
+    )
 
 
 def _parse_module(item):

@@ -71,6 +71,7 @@ class Package:
     files: tuple
     product: str
     version: str
+    rollback: int | None = None
 
     @property
     def size(self):
@@ -124,7 +125,7 @@ def load_package(folder):
         files.append(File(path, module.file, module.size, bytes.fromhex(module.md5)))
     if any(not 0 < file.size <= 0xFFFFFFFF for file in files):
         raise UpdateError("a file is empty or too large")
-    return Package(tuple(files), config.product, config.version)
+    return Package(tuple(files), config.product, config.version, config.rollback)
 
 
 def build_enter():
@@ -211,6 +212,20 @@ def explain(report):
     return f"{text}, module {', '.join(failed)}" if failed else text
 
 
+def check_rollback(installed, package):
+    """Refuse a version the device would refuse too. Return a warning if older ones will not work after it."""
+    if installed is None or installed.rollback is None or package.rollback is None:
+        # The device checks it again on its own.
+        return None
+    if package.rollback < installed.rollback:
+        levels = f"it has anti-rollback level {package.rollback} and the installed one has {installed.rollback}"
+        raise UpdateError(f"going back to {package.version} is not possible, {levels}")
+    if package.rollback > installed.rollback:
+        level = f"This version raises the anti-rollback level from {installed.rollback} to {package.rollback}."
+        return f"{level} The device refuses versions with a lower level after that."
+    return None
+
+
 class Installer(Device):
     """Runs one update.
 
@@ -246,7 +261,7 @@ class Installer(Device):
     def install(self, package, serial=None, progress=lambda text, percent: None, confirm=None):
         """Install a package on the goggles with this serial number. They restart on their own.
 
-        confirm is asked once everything has arrived. Nothing is installed unless it returns True.
+        confirm is asked once everything has arrived and gets a warning or None. Only True installs the package.
         """
         real = type(self._transport) is not SimulatedGoggles
         if real and (not serial or confirm is None):
@@ -263,11 +278,15 @@ class Installer(Device):
             raise UpdateError("these are not the goggles that were confirmed")
         self._module = MODULES[info.product].firmware
         self._serial = info.serial
+        installed = self.installed(info.product)
+        if installed and installed.product != info.product:
+            raise UpdateError(f"the installed config is for {installed.product}, not {info.product}")
+        warning = check_rollback(installed, package)
 
         progress("Entering update mode", None)
         package_type = self._enter()
         self._send_files(package, package_type, progress)
-        if confirm is not None and confirm() is not True:
+        if confirm is not None and confirm(warning) is not True:
             raise UpdateError("stopped, nothing was installed, restart the goggles")
         progress("The goggles check the package", None)
         self._reports.clear()

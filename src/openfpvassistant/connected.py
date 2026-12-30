@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from . import account, signing, update
 from .activation_server import DJI, ActivationServer
 from .activator import Activator, BlockReader
-from .device import DeviceError, DeviceInfo, reopen_connected, use_connected
+from .device import MODULES, DeviceError, DeviceInfo, reopen_connected, use_connected
 
 
 @dataclass(frozen=True)
@@ -16,6 +16,13 @@ class Found:
     source: str
     user_id: str = field(repr=False)
     key: bytes = field(repr=False)
+
+
+def read(device):
+    """Return the info of a device and its installed release, None if it does not tell."""
+    info = device.info()
+    config = device.installed(info.product) if info.product in MODULES else None
+    return info, config.version if config and config.product == info.product else None
 
 
 def check(device, progress=lambda text: None):

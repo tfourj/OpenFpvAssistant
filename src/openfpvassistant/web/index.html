@@ -409,17 +409,18 @@ function closeProduct() {
 }
 
 function showDetails(device) {
-  const release = make("dd", { textContent: device.firmware ? "Checking…" : "Unknown" });
+  const release = make("dd", { textContent: device.release ?? (device.firmware ? "Checking…" : "Unknown") });
   $("details").replaceChildren(deviceDetails(device, release));
-  if (device.firmware) showRelease(device, release);
+  if (!device.release && device.firmware) showRelease(device, release);
   if (device.activated !== false) return;
   const button = make("button", { className: "main", textContent: "Activate" });
   button.onclick = () => openActivation(device);
   $("details").append(button);
 }
 
-/** Finds the release that a firmware module belongs to. Asks only once for each. */
-function findRelease(device) {
+/** Finds the installed release: the goggles tell it, or it is looked up by their firmware module, once for each. */
+async function findRelease(device) {
+  if (device.release) return { before: device.release, after: null, exact: true };
   const path = `firmware/${device.product}/installed/${device.firmware}`;
   if (!knownReleases.has(path)) {
     const found = api(path);
@@ -431,7 +432,7 @@ function findRelease(device) {
 
 async function markInstalled() {
   const id = product;
-  const device = connected?.product === id && connected.firmware ? connected : null;
+  const device = connected?.product === id && (connected.release || connected.firmware) ? connected : null;
   let version = null;
   try {
     const release = device && await findRelease(device);
@@ -625,7 +626,8 @@ async function followUpdate(job) {
     // A stray Enter must not install, also after the browser opened the dialog again.
     cancel.autofocus = true;
     showUpdate(`Install ${job.version}?`, true, line("All files arrived. Nothing is installed yet."),
-      line(updateWarning), line("The goggles restart during the installation. Keep them on and connected."),
+      ...(job.warning ? [line(job.warning)] : []), line(updateWarning),
+      line("The goggles restart during the installation. Keep them on and connected."),
       updateButton("Install", "install", { id: job.id }, "main"), cancel);
     cancel.focus();
   } else if (job.state === "done") {

@@ -37,7 +37,7 @@ def goggles():
 
 def commands(goggles):
     """List the update commands without the blocks, the start and end of a file as 0x2A and their action."""
-    packets = [packet for packet in goggles.received if packet.command not in (0x01, 0x32)]
+    packets = [packet for packet in goggles.received if packet.command not in (0x01, 0x32, 0x4F)]
     return [
         (packet.command, packet.payload[0]) if packet.command == 0x2A else packet.command
         for packet in packets if (packet.command, packet.payload[0]) != (0x2A, 4)
@@ -258,6 +258,34 @@ def test_wrong_goggles_are_refused(goggles, package):
     assert commands(goggles) == commands(other) == []
 
 
+def test_blocked_downgrade_is_refused_before_sending(goggles, package):
+    goggles.config = simulator.make_config("zv902", "01.00.1800", rollback=1)
+    with pytest.raises(UpdateError, match="going back to 01.00.1700 is not possible.*level 0.*has 1") as e:
+        install(goggles, package)
+    assert not e.value.started and commands(goggles) == []
+
+
+@pytest.mark.parametrize("config, new, warned", [
+    (simulator.make_config("zv902", "01.00.1600"), 1, True),
+    (simulator.make_config("zv902", "01.00.1600", 1), 1, False),
+    (None, 1, False), (b"damaged", 1, False),
+])
+def test_warning_about_a_higher_level(goggles, tmp_path, config, new, warned):
+    simulator.write_version(tmp_path, rollback=new)
+    goggles.config = config
+    warnings = []
+    install(goggles, update.load_package(tmp_path), confirm=lambda warning: warnings.append(warning) or True)
+    assert [bool(warning) for warning in warnings] == [warned] and goggles.updated
+    assert Device(goggles).installed("zv902").rollback == new
+
+
+def test_config_of_another_product_is_refused(goggles, package):
+    goggles.config = simulator.make_config("zv300", "01.00.0900")
+    with pytest.raises(UpdateError, match="config is for zv300"):
+        install(goggles, package)
+    assert commands(goggles) == []
+
+
 def test_low_battery(goggles, package):
     goggles.battery_low = True
     with pytest.raises(UpdateError, match="battery") as e:
@@ -414,11 +442,11 @@ def n3(tmp_path):
 def test_real_goggles_are_only_updated_if_supported(package):
     goggles = RealGoggles()
     with pytest.raises(UpdateError, match="not supported on zv902"):
-        install(goggles, package, serial="DEMO0000000000", confirm=lambda: True)
+        install(goggles, package, serial="DEMO0000000000", confirm=lambda warning: True)
     assert commands(goggles) == []
 
 
-@pytest.mark.parametrize("options", [{}, {"serial": "DEMO0000000000"}, {"confirm": lambda: True}])
+@pytest.mark.parametrize("options", [{}, {"serial": "DEMO0000000000"}, {"confirm": lambda warning: True}])
 def test_real_goggles_need_a_serial_number_and_confirmation(n3, options):
     goggles, package = n3
     with pytest.raises(TypeError):
@@ -430,7 +458,7 @@ def test_real_goggles_need_a_serial_number_and_confirmation(n3, options):
 def test_nothing_is_installed_without_confirmation(n3, answer):
     goggles, package = n3
     with pytest.raises(UpdateError, match="nothing was installed") as e:
-        install(goggles, package, serial="DEMO0000000000", confirm=lambda: answer)
+        install(goggles, package, serial="DEMO0000000000", confirm=lambda warning: answer)
     assert not e.value.started and 0x85 not in commands(goggles)
     assert len(goggles.update_files) == len(package.files)
 

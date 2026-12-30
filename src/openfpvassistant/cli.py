@@ -154,8 +154,10 @@ def run_real_update(folder):
         print("Stopped, nothing was sent")
         return
 
-    def confirm():
+    def confirm(warning):
         print("\nAll files arrived, nothing is installed yet. A failed installation can leave the goggles unusable.")
+        if warning:
+            print(warning)
         print("Going back to the old version may not be possible. The goggles restart during the installation.")
         return input("Type install to go on: ").strip() == "install"
 

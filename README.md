@@ -28,7 +28,7 @@ trademarks of their owner and are used here only to say what the app works with.
 | macOS | Checked |
 | Windows, Linux | Not tried, needs files from the macOS version of DJI Assistant 2 |
 
-The app only sends the three read requests in `device.py` to a real device, except for three commands. `activate --blocks`
+The app only sends the read requests in `device.py` to a real device, except for three commands. `activate --blocks`
 sends goggles your DJI user ID once, shows what they answer and stops. `activate` also sends the goggles' serial number,
 firmware version and your user ID to DJI and writes DJI's reply to the goggles, after you type `activate`. **Start
 Activation** in the app window does the same. `update` sends a downloaded version to a Goggles N3 after you type `send`

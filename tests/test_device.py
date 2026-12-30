@@ -1,6 +1,6 @@
 import pytest
 
-from openfpvassistant import cli, device
+from openfpvassistant import cli, device, simulator
 from openfpvassistant.device import Device, DeviceError, Listener, ReadCommand, parse_package
 from openfpvassistant.duml import Packet
 from openfpvassistant.simulator import ACTIVATION, ANY, SYSTEM, SimulatedGoggles
@@ -109,3 +109,26 @@ def test_package_reports_each_try():
     goggles, steps = SimulatedGoggles(), []
     Device(goggles).package("zv902", steps.append)
     assert steps == ["Asking for the installed firmware, try 1 of 3"]
+
+
+def test_reads_the_installed_config_in_parts():
+    goggles = SimulatedGoggles()
+    goggles.config = simulator.make_config("zv902", "01.00.1600", 2, " " * 600)
+    config = Device(goggles).installed("zv902")
+    assert (config.product, config.version, config.rollback) == ("zv902", "01.00.1600", 2)
+    parts = [p for p in goggles.received if p.command == 0x4F]
+    assert len(parts) == -(-len(goggles.config) // 256) and {p.receiver for p in parts} == {SYSTEM}
+    assert parts[1].payload == bytes.fromhex("01" "00010000" "00010000")
+
+
+@pytest.mark.parametrize("config", [None, b"no xml", b"<dji></dji>", b"<dji>" + bytes(300_000)])
+def test_installed_config_can_be_unknown(config):
+    goggles = SimulatedGoggles()
+    goggles.config = config
+    assert Device(goggles).installed("zv902") is None
+
+
+@pytest.mark.parametrize("reply", [b"\0", bytes(9), bytes([0, 5, 0, 0, 0, 0, 0, 0, 0, 1])])
+def test_refuses_an_incomplete_config_part(reply):
+    with pytest.raises(DeviceError):
+        device.parse_config_part(reply)

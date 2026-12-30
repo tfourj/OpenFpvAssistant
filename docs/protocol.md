@@ -63,7 +63,7 @@ All in command set 0. Replies start with a result byte, 0 means success.
 | `0x0C` | `GetDeviceStatus` | |
 | `0x32` | Activation, the first payload byte picks the action | Status only |
 | `0x41` | `DoSendUpgradeCtrlCmd` | |
-| `0x4F` | `DoGetCfgFile` | Installed release only |
+| `0x4F` | `DoGetCfgFile` | Installed release and config |
 | `0x5B` | `DoFtpSwitchCmd` | |
 | `0x62` | `GetPackVersion` | |
 | `0x63` | `SetContryCode` | |
@@ -78,6 +78,11 @@ version is that of module `2805`, not of the whole package.
 Installed release request: `04 00000000 FFFFFFFF` to `0x0F`:2. The reply has a length at 1, the remaining size at 5 and
 the release at 9, lowest part first, so `00 10 00 01` is 01.00.1600. This layout is from the code only.
 A new N3 did not answer it. Assistant then uses 00.00.0000, also in the activation request.
+
+Installed config request, to the updater: `01`, the start (4 bytes) and the size (4 bytes). A Goggles 3 sends at most 256
+bytes at once. The reply has the size at 1, the bytes left after it at 5 and the data at 9. `0xCF` means there is none.
+The config is the signed one of the installed version, with its anti-rollback level. This is from the code of the
+Goggles 3 updater and was not tried yet.
 
 Activation protocol request: `00` in mode 2. The reply's second byte is the protocol, 3 on the Goggles 3.
 
@@ -200,11 +205,28 @@ From the Goggles 3 updater and its `upgrade.json`. An N3 may differ.
 - The system is updated with Android's A/B method, which writes to the unused copy. The other modules have no such note.
 - The goggles save the current step and the computer's address. After a restart they go on and send reports again.
 - After an unexpected restart they try again, up to 3 times. A failed update is not repeated.
-- Updates are refused below 20 percent battery, and so are versions with a lower anti-rollback value.
+- Updates are refused below 20 percent battery.
+- Versions with a lower anti-rollback level are refused, see below.
 
 Assistant has no separate repair for these goggles. If their modules do not match, the goggles can ask for a consistency
 update, and Assistant then sends the whole version again. Otherwise installing a version again is the only way it has.
 That needs goggles that still start and answer over USB. Assistant sends `0x0B` only to other devices.
+
+### Anti-rollback
+
+The level is `antirollback` in the config. The device enforces it, so an app cannot get around it:
+
+- The updater compares the config with a level in secure storage before it installs.
+- Android's update engine compares the image header with the level in RPMB, memory that cannot be reset.
+- After a successful update the stored level is raised.
+
+Assistant only leaves versions with a lower level out of its list. This app refuses them before sending anything, if the
+device gave its installed config. `antirollback_ext` has a level for single countries, which this app does not check.
+
+| Product | Level in DJI's list on 2026-12-30 |
+|---|---|
+| Goggles 3 and N3 | 0 in all versions |
+| O4 Air Unit | 0 up to 01.00.0300, 1 from 01.00.0400 |
 
 ## Activation
 

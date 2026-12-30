@@ -16,7 +16,7 @@ from importlib import resources
 
 from . import account, connected, firmware, log, login, signing, simulator, update
 from .activator import Activator, BlockReader
-from .device import MODULES, NO_PACKAGE, Device, DeviceError, read_connected
+from .device import MODULES, NO_PACKAGE, Device, DeviceError, use_connected
 from .simulator import SimulatedGoggles, SimulatedServer
 from .transport import TransportError
 
@@ -55,12 +55,17 @@ class App:
         self._answered = threading.Event()
         self._demo_signed_in = False
         self._demo_goggles = SimulatedGoggles(activated=False, board=b"zv300 gl Ver.A")
+        self._demo_goggles.config = simulator.make_config("zv300", "01.00.0900")
 
     def device(self):
         with self._usb:
-            info = Device(self._demo_goggles).info() if self.demo else read_connected()
+            if self.demo:
+                found = connected.read(Device(self._demo_goggles))
+            else:
+                found = use_connected(Device, connected.read)
+        info, release = found or (None, None)
         updates = bool(info and info.serial) and (self.demo or info.product in update.REAL_PRODUCTS)
-        return {"device": asdict(info) if info else None, "demo": self.demo, "updates": updates}
+        return {"device": asdict(info) | {"release": release} if info else None, "demo": self.demo, "updates": updates}
 
     def account(self):
         """Say whether a user ID is available and where it came from, without the ID itself."""
@@ -285,10 +290,10 @@ class App:
         self._answered.set()
         return self.installation()
 
-    def _ask_to_install(self):
+    def _ask_to_install(self, warning):
         with self._lock:
             if not self._cancelled:
-                self._install.update(state="confirm", id=secrets.token_urlsafe(16), percent=None)
+                self._install.update(state="confirm", id=secrets.token_urlsafe(16), percent=None, warning=warning)
         self._answered.wait()
         with self._lock:
             return self._install["phase"] == "install" and not self._cancelled

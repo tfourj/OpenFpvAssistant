@@ -25,6 +25,7 @@ BLOCK_MODULES = (4, 5)
 REFUSED = b"\xe0"
 BATTERY_LOW = b"\xcc"
 STARTED = b"\6"
+NO_CONFIG = b"\xcf"
 BLOCK_SIZE = 900
 WINDOW = 64
 
@@ -54,6 +55,8 @@ class SimulatedGoggles:
         self._blocks = {}
         self._written = set()
         self.version = 0x0A004311
+        # The signed config of the installed version. New goggles may have none.
+        self.config = None
         self.battery_low = False
         # Percentages to report, then the reason the update ends with.
         self.update_plan = [(3, 0), (3, 40), (3, 80), (4, 1)]
@@ -114,11 +117,20 @@ class SimulatedGoggles:
             return head + struct.pack("<IIIB", version, version, 0xC0000001, 0)
         if command == (0, 0x4F) and packet.receiver == PACKAGE and packet.payload == b"\4" + b"\0" * 4 + b"\xff" * 4:
             return (b"\0" + struct.pack("<II", 4, 0) + bytes([0, 7, 0, 1])).ljust(129, b"\0")
+        if command == (0, 0x4F) and packet.receiver == SYSTEM and packet.payload[:1] == b"\1":
+            return self._answer_config(*struct.unpack("<II", packet.payload[1:]))
         if command == (0, 0x32) and packet.receiver == ACTIVATION and packet.payload:
             return self._answer_activation(packet.payload)
         if packet.command_set == 0 and packet.receiver == SYSTEM and packet.payload:
             return self._answer_update(packet.command, packet.payload)
         return REFUSED
+
+    def _answer_config(self, start, size):
+        """Send a part of the installed config, at most 256 bytes like a Goggles 3."""
+        if self.config is None:
+            return NO_CONFIG + bytes(8)
+        part = self.config[start:start + min(size, 256)]
+        return b"\0" + struct.pack("<II", len(part), len(self.config) - start - len(part)) + part
 
     def _answer_update(self, command, payload):
         if command == 0x83 and payload == b"\4" and self.update_state != "installing":
@@ -194,6 +206,7 @@ class SimulatedGoggles:
         payload = bytes([stage, value, 1, SYSTEM.pack(), 1, 0, 0, 0, 0, 0x37 if failed else 1, percent])
         if stage == 4 and not failed:
             self.version = self._packed_version()
+            self.config = next(data for name, data in self.update_files.items() if name.endswith(".cfg.sig"))
         self._pushes += 1
         self._replies.append(Packet(SYSTEM, PC, self._pushes, 0, 0, 0x42, payload).pack())
 
@@ -314,7 +327,17 @@ class SimulatedServer:
         return json.dumps({"status": 200, "message": message}).encode()
 
 
-def write_version(folder, product="zv902"):
+def make_config(product, version, rollback=0, modules=""):
+    """Return a made-up config, laid out like DJI's signed ones."""
+    release = f'<release version="{version}" antirollback="{rollback}">{modules}</release>'
+    body = f'<dji><device id="{product}"><firmware>{release}</firmware></device></dji>'.encode()
+    raw = bytearray(0xE0) + body
+    raw[:4] = b"IM*H"
+    struct.pack_into("<5I", raw, 8, len(raw), 0, 0xE0, 0, len(body))
+    return bytes(raw)
+
+
+def write_version(folder, product="zv902", rollback=0):
     """Write a made-up firmware version, laid out like a downloaded one."""
     files = {
         f"{product}_2805_v10.00.69.07_20261217.pro.fw.sig": b"demo system" * 20_000,
@@ -327,10 +350,5 @@ def write_version(folder, product="zv902"):
         part, version = name.split("_")[1:3]
         md5 = hashlib.md5(data).hexdigest()
         modules += f'<module id="{part}" version="{version[1:]}" size="{len(data)}" md5="{md5}">{name}</module>'
-    release = f'<release version="01.00.1700">{modules}</release>'
-    body = f'<dji><device id="{product}"><firmware>{release}</firmware></device></dji>'.encode()
-    raw = bytearray(0xE0) + body
-    raw[:4] = b"IM*H"
-    struct.pack_into("<5I", raw, 8, len(raw), 0, 0xE0, 0, len(body))
     with open(os.path.join(folder, f"{product}.cfg.sig"), "wb") as f:
-        f.write(raw)
+        f.write(make_config(product, "01.00.1700", rollback, modules))

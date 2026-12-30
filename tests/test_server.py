@@ -35,6 +35,7 @@ def test_page_and_device(client):
     assert client("/")[0] == 200
     status, body = client("/api/device")
     assert status == 200 and json.loads(body)["device"]["product"] == "zv300"
+    assert json.loads(body)["device"]["release"] == "01.00.0900"
 
 
 @pytest.mark.parametrize("headers", [{"X-Token": ""}, {"X-Token": "wrong"}, {"Host": "evil.example"}])
@@ -408,7 +409,7 @@ def real_update(client, monkeypatch):
     def install(package, serial, progress, confirm):
         calls.append(serial)
         progress("Sending", 50)
-        if not confirm():
+        if not confirm(None):
             raise update.UpdateError("stopped, nothing was installed, restart the goggles")
         assert client.app.busy()
         calls.append("installed")
