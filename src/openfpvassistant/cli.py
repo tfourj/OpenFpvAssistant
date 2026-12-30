@@ -222,7 +222,7 @@ def run_compare(args):
 
 
 def run_download(args):
-    folder = os.path.join(os.path.expanduser(args.folder), f"{args.product}-{args.version}")
+    folder = firmware.version_folder(os.path.expanduser(args.folder), args.product, args.version)
     shown = -1
 
     def progress(done, total):

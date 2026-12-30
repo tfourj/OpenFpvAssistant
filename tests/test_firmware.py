@@ -67,6 +67,47 @@ def test_does_not_download_again(server, tmp_path):
     assert [path for path, _ in server[1]].count(firmware.MODULE_PATH) == 1
 
 
+def test_download_again_replaces_checked_files(server, tmp_path):
+    replies, requests = server
+    firmware.download("zv902", "01.00.1600", "KEY", str(tmp_path))
+    firmware.download("zv902", "01.00.1600", "KEY", str(tmp_path), again=True)
+    assert [path for path, _ in requests].count(firmware.MODULE_PATH) == 2
+    # A bad reply does not cost the good file.
+    replies[firmware.MODULE_PATH] = MODULE[:-1]
+    with pytest.raises(FirmwareError):
+        firmware.download("zv902", "01.00.1600", "KEY", str(tmp_path), again=True)
+    assert (tmp_path / "zv902_2805.sig").read_bytes() == MODULE
+
+
+def test_finds_and_removes_downloads(server, tmp_path):
+    assert firmware.find_downloads(str(tmp_path / "missing"), "zv902") == {}
+    folder = tmp_path / "zv902-01.00.1600"
+    firmware.download("zv902", "01.00.1600", "KEY", str(folder))
+    partial = tmp_path / "zv902-01.00.1500"
+    partial.mkdir()
+    (partial / "zv902_2805.sig.part").write_bytes(b"IM*H")
+    for other in ("zv902-notes", "zv300-01.00.1500", "zv902-01.00.1400"):
+        (tmp_path / other).mkdir()
+    assert firmware.find_downloads(str(tmp_path), "zv902") == {"01.00.1600": True, "01.00.1500": False}
+
+    (folder / "zv902_2805.sig").write_bytes(MODULE[:-1])
+    assert firmware.find_downloads(str(tmp_path), "zv902")["01.00.1600"] is False
+    (folder / "mine.txt").write_text("keep")
+    firmware.remove(str(folder))
+    firmware.remove(str(partial))
+    assert [path.name for path in folder.iterdir()] == ["mine.txt"] and not partial.exists()
+    assert firmware.find_downloads(str(tmp_path), "zv902") == {}
+
+
+def test_remove_does_not_follow_links(server, tmp_path):
+    folder = tmp_path / "elsewhere"
+    firmware.download("zv902", "01.00.1600", "KEY", str(folder))
+    link = tmp_path / "zv902-01.00.1600"
+    link.symlink_to(folder)
+    firmware.remove(str(link))
+    assert len(list(folder.iterdir())) == 2
+
+
 @pytest.mark.parametrize("data", [MODULE[:-1], MODULE + b"x", MODULE[:-1] + b"x", b'{"code": 1}'])
 def test_drops_bad_modules(server, tmp_path, data):
     server[0][firmware.MODULE_PATH] = data

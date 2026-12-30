@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from . import log
 from .signing import HOST
 
+VERSION = re.compile(r"\d{1,4}(\.\d{1,4}){1,3}")
 LIST_PATH = "/getfile/getallfile"
 CONFIG_PATH = "/getfile/download"
 MODULE_PATH = "/getfile/firmware"
@@ -65,7 +66,7 @@ def check_product(product):
 
 
 def check_version(version):
-    if not re.fullmatch(r"\d{1,4}(\.\d{1,4}){1,3}", version):
+    if not VERSION.fullmatch(version):
         raise FirmwareError("a version looks like 01.00.1600")
     return version
 
@@ -263,13 +264,60 @@ def _download_module(product, version, module, signing_value, path, advance):
             os.remove(temporary)
 
 
-def download(product, version, signing_value, folder, progress=lambda done, total: None):
-    """Download a version. A module is kept only when its size and MD5 match the config."""
+def version_folder(parent, product, version):
+    return os.path.join(parent, f"{check_product(product)}-{check_version(version)}")
+
+
+def is_complete(folder, product, version):
+    """Tell if a version was downloaded whole. Only sizes are checked, since reading every file takes long."""
+    try:
+        with open(os.path.join(folder, f"{product}.cfg.sig"), "rb") as f:
+            config = parse_config(f.read())
+        sizes = [os.path.getsize(os.path.join(folder, module.file)) for module in config.modules.values()]
+    except (OSError, FirmwareError):
+        return False
+    return bool(sizes) and config.version == version and sizes == [module.size for module in config.modules.values()]
+
+
+def find_downloads(parent, product):
+    """Return the downloaded versions of a product and whether each one is complete."""
+    found = {}
+    prefix = f"{check_product(product)}-"
+    with contextlib.suppress(FileNotFoundError):
+        for name in os.listdir(parent):
+            folder, version = os.path.join(parent, name), name.removeprefix(prefix)
+            if name.startswith(prefix) and VERSION.fullmatch(version) and _firmware_files(folder):
+                found[version] = is_complete(folder, product, version)
+    return found
+
+
+def _firmware_files(folder):
+    if os.path.islink(folder) or not os.path.isdir(folder):
+        return []
+    paths = [os.path.join(folder, name) for name in os.listdir(folder) if name.endswith((".sig", ".sig.part"))]
+    return [path for path in paths if os.path.isfile(path)]
+
+
+def remove(folder):
+    """Delete a downloaded version. Anything else in its folder stays."""
+    for path in _firmware_files(folder):
+        os.remove(path)
+    with contextlib.suppress(OSError):
+        os.rmdir(folder)
+
+
+def download(product, version, signing_value, folder, progress=lambda done, total: None, again=False):
+    """Download a version. A module is kept only when its size and MD5 match the config.
+
+    Files that are already there are kept, unless again is set. Then each one is replaced once the new one is checked.
+    """
     raw, config = fetch_config(product, version, signing_value)
     os.makedirs(folder, exist_ok=True)
     modules = sorted(config.modules.values(), key=lambda m: m.size)
     paths = {m.id: os.path.join(folder, m.file) for m in modules}
-    ready = {m.id for m in modules if os.path.exists(paths[m.id]) and file_md5(paths[m.id]) == m.md5}
+    ready = set()
+    if not again:
+        ready = {m.id for m in modules if os.path.exists(paths[m.id]) and file_md5(paths[m.id]) == m.md5}
     total = sum(m.size for m in modules)
     done = sum(m.size for m in modules if m.id in ready)
     if shutil.disk_usage(folder).free < total - done:
