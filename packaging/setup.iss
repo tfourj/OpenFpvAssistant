@@ -43,6 +43,7 @@ Type: files; Name: "{autodesktop}\{#Name}.lnk"
 
 [Messages]
 WelcomeLabel2=This will install or update [name/ver] on your computer.%n%nYour settings and downloads are kept.
+ClickNext=Click Install to continue, or Cancel to exit Setup.
 FinishedLabel=[name] is installed.
 ClickFinish=
 
