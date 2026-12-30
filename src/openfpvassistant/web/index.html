@@ -53,6 +53,7 @@
   h1, h2 { margin: 0; font-size: 15px; font-weight: 400; color: var(--muted); text-transform: uppercase; }
   .head h1.name { font-size: 20px; color: var(--text); text-transform: none; }
   .head .end { margin-left: auto; }
+  .head .end:not([hidden]) + .end { margin-left: 0; }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 20px; }
   .cards + .head { margin-top: 32px; }
   .card {
@@ -162,6 +163,10 @@
   tr:is(.changed, .added) td:nth-child(2) { color: var(--accent); }
   tr.removed td:nth-child(2) { color: var(--danger); }
   .empty { margin: 0; color: var(--muted); }
+  .searching { display: flex; align-items: center; gap: 12px; padding: 24px 0; color: var(--muted); }
+  .port { display: flex; align-items: center; gap: 10px; padding: 11px 14px; text-align: left; }
+  .port small { margin-left: auto; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .cards .searching { grid-column: 1 / -1; }
   #logs { margin-bottom: 20px; }
   #tasks { position: fixed; right: 24px; bottom: 24px; z-index: 2; display: grid; justify-items: end; gap: 10px; }
   #task-toggle {
@@ -237,6 +242,7 @@
   <div id="home">
     <div class="head">
       <h1>Connected devices</h1>
+      <button id="choose" class="end" hidden>Choose device</button>
       <button id="refresh" class="end" data-icon="refresh">Refresh</button>
     </div>
     <div id="devices" class="cards" aria-live="polite"></div>
@@ -263,6 +269,8 @@
       <button id="check-status" class="end" data-icon="refresh">Check again</button>
     </div>
     <section class="panel" aria-label="Status"><ul id="status-rows" aria-live="polite"></ul></section>
+    <div class="head"><h2>Devices</h2></div>
+    <section class="panel"><ul id="device-rows"></ul></section>
     <div class="head"><h2>Storage</h2></div>
     <section class="panel"><ul id="storage-rows" aria-live="polite"></ul></section>
     <div class="head"><h2>App updates</h2></div>
@@ -312,6 +320,11 @@
   <button id="update-close" class="plain close" aria-label="Close">✕</button>
   <h2 id="update-title"></h2>
   <div id="update-body" class="steps" aria-live="polite"></div>
+</dialog>
+<dialog id="ports" aria-labelledby="ports-title">
+  <button id="ports-close" class="plain close" aria-label="Close">✕</button>
+  <h2 id="ports-title">Choose device</h2>
+  <div id="ports-body" class="steps" aria-live="polite"></div>
 </dialog>
 <dialog id="release" aria-labelledby="release-title">
   <button id="release-close" class="plain close" aria-label="Close">✕</button>
@@ -415,29 +428,148 @@ function card(id, state, open) {
   return button;
 }
 
-async function loadDevice() {
+/** Shows a spinner instead of a device. Only the text changes if it is already there, so it turns evenly. */
+function showSearching(text) {
+  const label = $("devices").querySelector(".searching span:last-child");
+  if (label) label.textContent = text;
+  else {
+    $("devices").replaceChildren(make("div", { className: "searching" },
+      make("span", { className: "spinner" }), make("span", { textContent: text })));
+  }
+}
+
+// What was plugged in when the device was last read, and how often a failed reading is still repeated.
+let ports = "";
+let attempts = 0;
+let loading = null;
+let options = { find: true, choose: false };
+
+/** Reads the connected device. Everyone who asks while it is read gets the same result. */
+function loadDevice() {
+  loading ??= readDevice(api("device")).finally(() => loading = null);
+  return loading;
+}
+
+const showIdle = () =>
+  $("devices").replaceChildren(make("p", { className: "empty", textContent: "No device connected" }));
+
+async function readDevice(reading) {
   $("refresh").disabled = true;
-  connected = null;
+  let missed = false;
   try {
-    const { device, demo, updates, tried, activates } = await during("Looking for a device", api("device"));
-    connected = device && { ...device, updates, tried, activates };
+    if (!connected) showSearching(ports ? "Connecting…" : "Looking for devices…");
+    const { device, port, demo, updates, tried, activates } =
+      await (connected ? during("Looking for a device", reading) : reading);
+    connected = device && { ...device, port, updates, tried, activates };
     if (device) {
       const state = [demo && "Demo", device.activated === false && "Not activated"].filter(Boolean).join(" · ");
       $("devices").replaceChildren(card(device.product, state, () => openProduct(device.product, connected)));
     } else {
-      $("devices").replaceChildren(make("p", { className: "empty", textContent: "No device connected" }));
+      if (options.find) showSearching("Waiting for a device");
+      else showIdle();
+      missed = true;
     }
   } catch (error) {
-    $("devices").replaceChildren(problem(error));
+    connected = null;
+    if (attempts) showSearching("Connecting…");
+    else $("devices").replaceChildren(problem(error));
   }
-  const others = Object.keys(names).map(id => {
-    const button = card(id, "", () => openProduct(id));
-    button.classList.add("away");
-    return button;
-  });
-  $("products").replaceChildren(...others);
+  // The reading may have reset the connection, which is no reason to read again.
+  ports = portKey(await readPorts()) ?? ports;
+  // It was plugged in while the search ended.
+  if (missed && ports) attempts ||= 1;
   $("refresh").disabled = false;
   return connected;
+}
+
+/** Returns what is plugged in, or null if that cannot be told now. */
+async function readPorts() {
+  try {
+    const reply = await api("device/ports");
+    return reply.busy ? null : reply.ports;
+  } catch { return null; }
+}
+
+const portKey = list => list && list.map(port => `${port.name} ${port.product}`).join();
+
+/** Notices devices that come and go. A device is only read after something changed. */
+async function watchDevices() {
+  for (;;) {
+    await pause(1500);
+    if (document.hidden || loading) continue;
+    const list = await readPorts();
+    if (!list) continue;
+    const now = portKey(list);
+    if (!options.find) {
+      if (loading) continue;
+      if (connected && !list.some(port => port.name === connected.port)) {
+        connected = null;
+        showIdle();
+        if (!$("settings").hidden) fillRows("status-rows", statusRows);
+      }
+      leaveDevice();
+      continue;
+    }
+    if (now !== ports) {
+      attempts = 2;
+      ports = now;
+      // A device that starts can come and go before it stays.
+      await pause(700);
+      if (portKey(await readPorts()) !== now) {
+        ports = null;
+        continue;
+      }
+    } else if (now && !connected && attempts) attempts--;
+    else if (now || !connected) {
+      leaveDevice();
+      continue;
+    }
+    await loadDevice();
+    if (connected) attempts = 0;
+    leaveDevice();
+    if (!$("settings").hidden) fillRows("status-rows", statusRows);
+  }
+}
+
+/** Lists what is plugged in, so one device can be read even if it is not found on its own. */
+async function openPorts(error) {
+  if (!$("ports").open) $("ports").showModal();
+  const list = await readPorts();
+  if (!$("ports").open) return;
+  const read = async (port, button) => {
+    $("ports-body").querySelectorAll("button").forEach(b => b.disabled = true);
+    button.prepend(make("span", { className: "spinner" }));
+    await loading;
+    attempts = 0;
+    let failed = null;
+    const reading = api("device/choose", "POST", { port });
+    reading.catch(error => failed = error);
+    loading = readDevice(reading).finally(() => loading = null);
+    await loading;
+    if (connected) $("ports").close();
+    else if ($("ports").open) openPorts(failed ?? new Error("The device did not answer"));
+  };
+  const buttons = (list ?? []).map(({ name, kind, product }) => {
+    const id = "0x" + product.toString(16).padStart(4, "0");
+    const button = make("button", { className: "port" },
+      make("span", { textContent: `${kind === "usb" ? "USB" : "Serial port"}, product ${id}` }),
+      make("small", { textContent: name.replace(/^usb:(\d+):(\d+)$/, "bus $1, address $2") }));
+    button.onclick = () => read(name, button);
+    return button;
+  });
+  if (!buttons.length) buttons.push(line(list ? "No DJI device is plugged in" : "The device is in use"));
+  const again = make("button", { textContent: "Search again", onclick: () => openPorts() });
+  $("ports-body").replaceChildren(...(error ? [problem(error)] : []), ...buttons, again);
+}
+
+/** Closes the page of a device that is gone, but not under an open dialog. */
+function leaveDevice() {
+  if (document.querySelector("dialog[open]")) return;
+  const isGone = device => device && connected?.serial !== device.serial;
+  if (isGone(previous)) previous = null;
+  if (!isGone(shown)) return;
+  if ($("settings").hidden) closeProduct();
+  else product = shown = previous = null;
 }
 
 function openProduct(id, device = null, from = null) {
@@ -1236,7 +1368,8 @@ function closeSettings() {
 }
 
 const showSettings = () => Promise.all([
-  fillRows("status-rows", statusRows), fillRows("storage-rows", storageRows), fillRows("release-rows", releaseRows),
+  fillRows("status-rows", statusRows), fillRows("device-rows", deviceRows), fillRows("storage-rows", storageRows),
+  fillRows("release-rows", releaseRows),
 ]);
 
 const fileSources = { installed: "From DJI Assistant 2", saved: "Saved in the app", chosen: "From your own copy" };
@@ -1258,6 +1391,22 @@ function bytes(size) {
   if (size >= 1e9) return (size / 1e9).toFixed(1) + " GB";
   if (size >= 1e6) return megabytes(size);
   return size ? Math.ceil(size / 1e3) + " KB" : "Empty";
+}
+
+async function deviceRows() {
+  applyOptions(await api("settings"));
+  return [
+    optionRow("find", "Find devices automatically", options.find),
+    optionRow("choose", "Choose device manually", options.choose),
+  ];
+}
+
+function applyOptions(values) {
+  // Turned on again, so what is plugged in counts as new.
+  if (values.find && !options.find) ports = null;
+  options = values;
+  $("choose").hidden = !options.choose;
+  if (!connected && !loading && !options.find) showIdle();
 }
 
 async function storageRows() {
@@ -1295,7 +1444,7 @@ function optionRow(name, textContent, on) {
   const input = make("input", { type: "checkbox", checked: on });
   input.onchange = async () => {
     input.disabled = true;
-    try { await api(`settings/${name}/${input.checked ? "on" : "off"}`, "POST"); }
+    try { applyOptions(await api(`settings/${name}/${input.checked ? "on" : "off"}`, "POST")); }
     catch { input.checked = !input.checked; }
     input.disabled = false;
     if (name === "beta") foundRelease = null;
@@ -1436,6 +1585,8 @@ $("check-status").onclick = async () => {
   await showSettings();
   $("check-status").disabled = false;
 };
+$("choose").onclick = () => openPorts();
+$("ports-close").onclick = () => $("ports").close();
 $("release-close").onclick = () => $("release").close();
 $("files-close").onclick = () => $("files").close();
 $("add-files").onclick = () => api("assistant").then(showFiles, () => {});
@@ -1454,7 +1605,16 @@ document.addEventListener("keydown", event => {
 });
 api("assistant").then(showFiles, () => {});
 api("account").then(showAccount, () => showAccount({ source: null }));
-loadDevice().then(() => { if (!$("settings").hidden) fillRows("status-rows", statusRows); });
+$("products").replaceChildren(...Object.keys(names).map(id => {
+  const button = card(id, "", () => openProduct(id));
+  button.classList.add("away");
+  return button;
+}));
+api("settings").then(applyOptions, () => {}).then(async () => {
+  if (options.find) await loadDevice();
+  if (!$("settings").hidden) fillRows("status-rows", statusRows);
+  watchDevices();
+});
 checkRelease().catch(() => {});
 api("downloads").then(reply => showDownloads(reply.downloads), () => {});
 api("update").then(job => {
