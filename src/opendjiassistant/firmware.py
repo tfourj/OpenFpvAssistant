@@ -1,0 +1,258 @@
+"""Lists and downloads firmware from DJI's server and checks it against the signed config."""
+
+import contextlib
+import hashlib
+import http.client
+import json
+import os
+import re
+import shutil
+import struct
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+
+from .signing import HOST
+
+LIST_PATH = "/getfile/getallfile"
+CONFIG_PATH = "/getfile/download"
+MODULE_PATH = "/getfile/firmware"
+APP_VERSION = "da2/csm/2.1.43.0"
+MAX_REPLY = 1024 * 1024
+CHUNK = 1024 * 1024
+TIMEOUT = 30.0
+
+
+class FirmwareError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Release:
+    version: str
+    date: str
+    notes: str
+
+
+@dataclass(frozen=True)
+class Module:
+    id: str
+    version: str
+    file: str
+    size: int
+    md5: str
+    content_md5: str
+
+
+@dataclass(frozen=True)
+class Config:
+    version: str
+    modules: dict
+
+
+def check_product(product):
+    if not re.fullmatch(r"[a-z0-9_-]{1,32}", product):
+        raise FirmwareError("the product id has unexpected characters")
+    return product
+
+
+def check_version(version):
+    if not re.fullmatch(r"\d{1,4}(\.\d{1,4}){1,3}", version):
+        raise FirmwareError("a version looks like 01.00.1600")
+    return version
+
+
+def version_key(version):
+    return [int(part) if part.isdigit() else -1 for part in version.split(".")]
+
+
+def _sign(signing_value, *parts):
+    return hashlib.md5("".join((signing_value, *parts)).encode()).hexdigest()
+
+
+@contextlib.contextmanager
+def _open(path, query, headers=None):
+    request = urllib.request.Request(f"{HOST}{path}?{urllib.parse.urlencode(query)}", headers=headers or {})
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+            yield response
+    except urllib.error.HTTPError as e:
+        raise FirmwareError(f"DJI's server returned HTTP {e.code}")
+    except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as e:
+        raise FirmwareError(f"cannot reach DJI's server: {e}")
+
+
+def _fetch(path, query, headers=None):
+    with _open(path, query, headers) as response:
+        raw = response.read(MAX_REPLY + 1)
+    if len(raw) > MAX_REPLY:
+        raise FirmwareError("the reply is larger than expected")
+    return raw
+
+
+def parse_releases(raw):
+    try:
+        reply = json.loads(raw)
+    except ValueError:
+        raise FirmwareError("the version list is not JSON")
+    if not isinstance(reply, list):
+        raise FirmwareError(f"DJI's server refused the request: {json.dumps(reply)[:300]}")
+    releases = []
+    for item in reply:
+        if not isinstance(item, dict) or not isinstance(item.get("product_version"), str):
+            raise FirmwareError("the version list has an entry without a version")
+        notes = item.get("release_note")
+        text = notes.get("en") if isinstance(notes, dict) else ""
+        releases.append(Release(item["product_version"], item.get("released_time") or "", text or ""))
+    return sorted(releases, key=lambda r: version_key(r.version), reverse=True)
+
+
+def fetch_releases(product, signing_value):
+    query = [
+        ("product_id", check_product(product)),
+        ("token", ""),
+        ("signature", _sign(signing_value, product)),
+        ("account", ""),
+        ("sub_product_type", ""),
+        ("eng", "false"),
+    ]
+    return parse_releases(_fetch(LIST_PATH, query, {"x-app-ver": APP_VERSION}))
+
+
+def parse_config(raw):
+    if raw[:4] != b"IM*H" or len(raw) < 0xE0:
+        raise FirmwareError("the reply is not a signed config")
+    size, _, header_size, signature_size, payload_size = struct.unpack_from("<5I", raw, 8)
+    start = header_size + signature_size
+    if size != len(raw) or start + payload_size > len(raw):
+        raise FirmwareError("the config is incomplete")
+    if raw[0x2C:0x30] != b"\0" * 4:
+        raise FirmwareError("the config is encrypted")
+    payload = raw[start:start + payload_size]
+    if b"<!DOCTYPE" in payload or b"<!ENTITY" in payload:
+        raise FirmwareError("the config has unexpected XML declarations")
+    try:
+        release = ET.fromstring(payload.rstrip(b"\0")).find("./device/firmware/release")
+    except ET.ParseError as e:
+        raise FirmwareError(f"the config is not valid XML: {e}")
+    if release is None:
+        raise FirmwareError("the config has no release")
+    modules = [_parse_module(m) for m in release.iter("module")]
+    return Config(release.get("version", ""), {m.id: m for m in modules})
+
+
+def _parse_module(item):
+    module = Module(
+        item.get("id", ""), item.get("version", ""), (item.text or "").strip(),
+        int(item.get("size", "")) if item.get("size", "").isdigit() else 0,
+        item.get("md5", ""), item.get("md5_unsign", ""),
+    )
+    # The names become local paths, so accept plain file names only.
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.sig", module.file):
+        raise FirmwareError(f"module {module.id} has an unexpected file name")
+    if not (module.id and module.version and module.size and module.md5):
+        raise FirmwareError(f"module {module.id} has no version, size or MD5")
+    return module
+
+
+def fetch_config(product, version, signing_value):
+    query = [
+        ("product_version", check_version(version)),
+        ("product_id", check_product(product)),
+        ("token", ""),
+        ("device", "pc"),
+        ("signature", _sign(signing_value, product, version)),
+        ("account", ""),
+        ("eng", "false"),
+    ]
+    raw = _fetch(CONFIG_PATH, query)
+    config = parse_config(raw)
+    if config.version != version:
+        raise FirmwareError(f"asked for {version} but got {config.version}")
+    return raw, config
+
+
+def compare(old, new):
+    """Return (module id, state) pairs, where state is same, changed, added or removed."""
+    result = []
+    for name in sorted(old.modules | new.modules):
+        before, after = old.modules.get(name), new.modules.get(name)
+        if before is None:
+            state = "added"
+        elif after is None:
+            state = "removed"
+        else:
+            state = "same" if before.content_md5 == after.content_md5 else "changed"
+        result.append((name, state))
+    return result
+
+
+def file_md5(path):
+    digest = hashlib.md5()
+    with open(path, "rb") as f:
+        while chunk := f.read(CHUNK):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _download_module(product, version, module, signing_value, path, advance):
+    query = [
+        ("module_version", module.version),
+        ("product_version", version),
+        ("module_id", module.id),
+        ("token", ""),
+        ("product_id", product),
+        ("filename", module.file),
+        ("signature", _sign(signing_value, product, version, module.id, module.version)),
+        ("account", ""),
+    ]
+    digest = hashlib.md5()
+    received = 0
+    temporary = path + ".part"
+    try:
+        with _open(MODULE_PATH, query) as response, open(temporary, "wb") as f:
+            while chunk := response.read(CHUNK):
+                if not received and chunk[:4] != b"IM*H":
+                    raise FirmwareError(f"DJI's server did not send {module.file}")
+                received += len(chunk)
+                if received > module.size:
+                    raise FirmwareError(f"{module.file} is larger than the config says")
+                digest.update(chunk)
+                f.write(chunk)
+                advance(len(chunk))
+        if received != module.size:
+            raise FirmwareError(f"{module.file} is incomplete")
+        if digest.hexdigest() != module.md5:
+            raise FirmwareError(f"{module.file} does not match the MD5 in the config")
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.remove(temporary)
+
+
+def download(product, version, signing_value, folder, progress=lambda done, total: None):
+    """Download a version. A module is kept only when its size and MD5 match the config."""
+    raw, config = fetch_config(product, version, signing_value)
+    os.makedirs(folder, exist_ok=True)
+    modules = sorted(config.modules.values(), key=lambda m: m.size)
+    paths = {m.id: os.path.join(folder, m.file) for m in modules}
+    ready = {m.id for m in modules if os.path.exists(paths[m.id]) and file_md5(paths[m.id]) == m.md5}
+    total = sum(m.size for m in modules)
+    done = sum(m.size for m in modules if m.id in ready)
+    if shutil.disk_usage(folder).free < total - done:
+        raise FirmwareError(f"not enough free space, {total - done:,} bytes needed")
+
+    def advance(size):
+        nonlocal done
+        done += size
+        progress(done, total)
+
+    progress(done, total)
+    with open(os.path.join(folder, f"{product}.cfg.sig"), "wb") as f:
+        f.write(raw)
+    for module in modules:
+        if module.id not in ready:
+            _download_module(product, version, module, signing_value, paths[module.id], advance)
+    return config
