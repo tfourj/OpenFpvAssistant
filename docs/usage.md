@@ -31,6 +31,22 @@ Close DJI Assistant 2 before connecting a device, since only one app can use the
 nothing, the app resets its USB link once. Downloads go to `firmware` in the [app's folder](#logs), or to another one
 with `--folder`. A module is kept only when its size and MD5 match DJI's config.
 
+## USB driver on Windows
+
+The app works with the driver that DJI Assistant 2 (Consumer Drones Series) installs and with WinUSB, which comes with
+Windows. It uses the one the device has. To use only one of them, choose it under **USB driver** in **Settings**.
+
+If you have DJI Assistant 2 installed, there is nothing to do. Otherwise, choose WinUSB for one interface of the device
+with [Zadig](https://zadig.akeo.ie/), interface 4 for the Goggles 3 and N3:
+
+1. Start Zadig and choose **Options > List All Devices**.
+2. Pick **BULK Interface (Interface 4)** in the list. Leave the other interfaces alone.
+3. Choose **WinUSB** on the right of the arrow, then **Replace Driver** or **Install Driver**.
+4. Reconnect the device.
+
+To go back, open the interface in **Device Manager** under **Universal Serial Bus devices** and choose **Driver > Roll Back
+Driver**.
+
 ## What is sent to the device
 
 The app only sends the read requests in `src/openfpvassistant/device.py` to a real device, except for three commands.

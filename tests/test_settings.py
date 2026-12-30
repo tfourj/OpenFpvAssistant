@@ -7,7 +7,7 @@ from openfpvassistant import account, assistant, log, releases, server
 from openfpvassistant.cache import Cache
 from openfpvassistant.settings import Settings
 
-DEFAULTS = {"find": True, "choose": False, "updates": True, "beta": False, "skipped": None}
+DEFAULTS = {"find": True, "choose": False, "updates": True, "beta": False, "skipped": None, "driver": "auto"}
 
 
 def ask(client, path, method="GET"):
@@ -28,7 +28,7 @@ def test_choices_are_kept(tmp_path):
     assert Settings().get()["beta"] is False and Settings(beta=True).get()["beta"] is True
 
 
-@pytest.mark.parametrize("text", ["", "[]", '{"updates": "no", "beta": 1, "skipped": true, "other": 1}'])
+@pytest.mark.parametrize("text", ["", "[]", '{"updates": "no", "beta": 1, "skipped": true, "driver": [], "other": 1}'])
 def test_damaged_settings_are_ignored(text, tmp_path):
     (tmp_path / "settings.json").write_text(text)
     assert Settings(str(tmp_path / "settings.json")).get() == DEFAULTS

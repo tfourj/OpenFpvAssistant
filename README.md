@@ -26,7 +26,7 @@ for FPV goggles and air units. It does not replace the older FPV Series app.
 | Sign in to a DJI account | ✅ Works, with Google's captcha when DJI asks for it |
 | Activate a device | ✅ Works on a Goggles N3<br>❓ Not tried on a Goggles 3, O4 Air Unit or O4 Air Unit Pro<br>See [how it works](docs/protocol.md#activation) |
 | Tell about new versions of the app | ✅ Works, also for beta versions |
-| Install an update | ✅ Works on a Goggles N3, tried once from 01.00.0100 to 01.00.0900<br>❓ Not tried on a Goggles 3, O4 Air Unit or O4 Air Unit Pro<br>See [how it works](docs/protocol.md#update) |
+| Install an update | ✅ Works on a Goggles N3, tried between 01.00.0100, 01.00.0900 and 01.00.1000, also back to an older version<br>❓ Not tried on a Goggles 3, O4 Air Unit or O4 Air Unit Pro<br>See [how it works](docs/protocol.md#update) |
 
 ## Compatibility
 
@@ -43,7 +43,8 @@ for FPV goggles and air units. It does not replace the older FPV Series app.
 | System | State |
 |---|---|
 | macOS | ✅ |
-| Windows, Linux | ❓ |
+| Windows | ✅ |
+| Linux | ❓ |
 
 ## Install
 
@@ -53,8 +54,11 @@ the system warns on the first start.
 | System | File | How to install |
 |---|---|---|
 | macOS, Apple Silicon | `macos-arm64.dmg` | Open it and drag the app to **Applications**. Start it, then allow it under **System Settings > Privacy & Security** |
-| Windows | `windows-x64.zip` | Extract it and start `OpenFpvAssistant.exe`. If Windows warns, choose **More info > Run anyway** |
+| Windows | `windows-x64-setup.exe` | Start it and choose **Install**. If Windows warns, choose **More info > Run anyway**. Without DJI Assistant 2, choose a [USB driver](docs/usage.md#usb-driver-on-windows) once |
+| Windows, portable | `windows-x64-portable.zip` | Extract it and start `OpenFpvAssistant.exe`. Settings are saved in `%APPDATA%`, as with the installer |
 | Linux | `linux-x64.tar.gz` | Extract it and start `OpenFpvAssistant` in the folder |
+
+To update on Windows, close the app and start the new installer. Uninstalling keeps your settings and downloads.
 
 On the first start, the app may ask for two files from DJI Assistant 2 (Consumer Drones Series). Choose **Get from DJI** to
 download them from DJI's server.
