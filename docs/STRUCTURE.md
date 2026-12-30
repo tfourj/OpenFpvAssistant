@@ -6,7 +6,7 @@
 | `src/opendjiassistant/transport.py` | Finds and opens devices over USB bulk or serial |
 | `src/opendjiassistant/device.py` | Read requests and their replies |
 | `src/opendjiassistant/activation.py` | Activation messages and server request |
-| `src/opendjiassistant/activator.py` | Runs an activation, simulated goggles only |
+| `src/opendjiassistant/activator.py` | Runs an activation, on real goggles only up to reading their blocks |
 | `src/opendjiassistant/activation_server.py` | Posts an activation request, to this computer only |
 | `src/opendjiassistant/account.py` | Reads the DJI user ID from Assistant's settings |
 | `src/opendjiassistant/aes.py` | AES decryption for those settings |

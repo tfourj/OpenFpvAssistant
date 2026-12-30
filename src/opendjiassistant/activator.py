@@ -1,4 +1,4 @@
-"""Runs an activation from start to finish. For now it only accepts simulated goggles and a server on this computer."""
+"""Runs an activation. Real goggles can only do the first part, which ends before anything is signed."""
 
 import time
 
@@ -12,44 +12,41 @@ from .simulator import SimulatedGoggles, SimulatedServer
 COMMAND = (0x00, 0x32, NEEDS_REPLY | 2)
 
 
-class Activator(Device):
-    def __init__(self, transport, server, wait=5.0, quiet=1.0):
-        # An activation probably cannot be undone, so real goggles stay locked out until this is proven.
-        if type(transport) is not SimulatedGoggles or type(server) not in (SimulatedServer, ActivationServer):
-            raise TypeError("activation only works with simulated goggles and a simulated server")
+class BlockReader(Device):
+    """Sends the goggles one user ID and reads the blocks they answer with. It cannot write blocks back."""
+
+    def __init__(self, transport, wait=5.0, quiet=3.0):
         super().__init__(transport)
-        self._server = server
         self._wait_time = wait
         self._quiet_time = quiet
         self._request = None
         self._blocks = {}
+        self.unknown = []
 
     def _pushed(self, packet):
+        """Keep requests and blocks. Return whether the packet was one of them."""
         if (packet.command_set, packet.command) != COMMAND[:2]:
-            return
+            return False
         try:
             if packet.payload[:1] == bytes([activation.REQUEST]):
                 self._request = activation.parse_request(packet.payload)
             else:
-                self._blocks[activation.block_module(packet.payload)] = packet.payload
+                self._blocks[activation.block_module(packet.payload)] = packet
         except ValueError:
-            return
-        if packet.flags & NEEDS_REPLY:
-            reply = Packet(
-                PC, packet.sender, packet.sequence, IS_REPLY | packet.flags & 0x0F, *COMMAND[:2], b"\0",
-            )
-            self._transport.write(reply.pack())
+            self.unknown.append(packet)
+            return False
+        return True
 
     def _listen(self, seconds, done):
-        """Read pushes until done() is true or nothing new came for this long."""
+        """Read pushes until done() is true or this much time has passed."""
         end = time.monotonic() + seconds
         while not done() and (left := end - time.monotonic()) > 0:
             for packet in self._decoder.feed(self._transport.read(min(left, 0.1))):
                 if not packet.is_reply:
                     self._pushed(packet)
-                    end = time.monotonic() + seconds
 
-    def activate(self, user_id, progress=lambda text: None):
+    def read_blocks(self, user_id, progress=lambda text: None):
+        """Return the device info, the time that was sent and the block packets by module."""
         activation.check_user_id(user_id)
         info = self.info()
         if info.activated is None:
@@ -58,7 +55,6 @@ class Activator(Device):
             raise DeviceError("the goggles are already activated")
         if info.product not in activation.PRODUCT_TYPES or info.firmware is None:
             raise DeviceError(f"activation is not known for {info.product}")
-        module = MODULES[info.product].activation
 
         progress("Waiting for the goggles to ask for activation")
         self._listen(self._wait_time, lambda: self._request)
@@ -69,13 +65,37 @@ class Activator(Device):
         # Blocks from an earlier attempt belong to another user ID or time.
         self._blocks.clear()
         now = int(time.time())
-        self._exchange(*COMMAND, activation.build_user_info(self._request, user_id, now), module)
+        message = activation.build_user_info(self._request, user_id, now)
+        self._exchange(*COMMAND, message, MODULES[info.product].activation, timeout=3.0, tries=1)
         self._listen(self._quiet_time, lambda: False)
-        if not self._blocks:
-            raise ActivationError(1)
+        return info, now, dict(sorted(self._blocks.items()))
 
-        progress(f"Asking the server to sign {len(self._blocks)} blocks")
-        blocks = [block for _, block in sorted(self._blocks.items())]
+
+class Activator(BlockReader):
+    def __init__(self, transport, server, wait=5.0, quiet=1.0):
+        # An activation probably cannot be undone, so real goggles stay locked out until this is proven.
+        if type(transport) is not SimulatedGoggles or type(server) not in (SimulatedServer, ActivationServer):
+            raise TypeError("activation only works with simulated goggles and a simulated server")
+        super().__init__(transport, wait, quiet)
+        self._server = server
+
+    def _pushed(self, packet):
+        known = super()._pushed(packet)
+        if known and packet.flags & NEEDS_REPLY:
+            reply = Packet(
+                PC, packet.sender, packet.sequence, IS_REPLY | packet.flags & 0x0F, *COMMAND[:2], b"\0",
+            )
+            self._transport.write(reply.pack())
+        return known
+
+    def activate(self, user_id, progress=lambda text: None):
+        info, now, packets = self.read_blocks(user_id, progress)
+        if not packets:
+            raise ActivationError(1)
+        module = MODULES[info.product].activation
+
+        progress(f"Asking the server to sign {len(packets)} blocks")
+        blocks = [packet.payload for packet in packets.values()]
         data = activation.build_server_data(blocks, user_id, info.product, info.firmware, info.board, now)
         signed = activation.parse_server_reply(
             self._server.post(*activation.build_server_request(data, self._server.key)),

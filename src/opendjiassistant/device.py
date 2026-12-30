@@ -165,15 +165,15 @@ def _open(port):
 
 def read_connected():
     """Return the first connected device that answers, or None when nothing is connected."""
-    return _use_connected(Device, Device.info)
+    return use_connected(Device, Device.info)
 
 
 def listen_connected(seconds):
     """Return (info, pushed packets) of the first device that answers, or None."""
-    return _use_connected(Listener, lambda device: device.listen(seconds))
+    return use_connected(Listener, lambda device: device.listen(seconds))
 
 
-def _use_connected(kind, action):
+def use_connected(kind, action):
     ports = find_ports()
     errors = []
     for port in ports:

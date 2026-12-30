@@ -3,9 +3,9 @@ import socket
 
 import pytest
 
-from opendjiassistant import cli, device, transport
+from opendjiassistant import account, cli, device, transport
 from opendjiassistant.activation import ActivationError
-from opendjiassistant.activator import Activator
+from opendjiassistant.activator import Activator, BlockReader
 from opendjiassistant.device import DeviceError
 from opendjiassistant.simulator import ACTIVATION, REFUSED, SimulatedGoggles, SimulatedServer
 
@@ -142,3 +142,37 @@ def test_command(capsys):
     assert "not supported yet" in capsys.readouterr().err
     assert cli.main(["activate", "--demo"]) == 0
     assert "pretend zv300 is activated" in capsys.readouterr().out
+
+
+def test_block_reader_sends_one_answer_and_no_replies():
+    pretend = goggles()
+    info, _, blocks = BlockReader(pretend, wait=0.05, quiet=0.05).read_blocks("12345")
+    assert list(blocks) == [4, 5]
+    assert actions(pretend) == [0x35]
+    assert not any(p.is_reply for p in pretend.received)
+    assert not info.activated and not pretend.activated
+
+
+@pytest.mark.parametrize("answer", [None, REFUSED])
+def test_block_reader_never_repeats_the_answer(answer, monkeypatch):
+    pretend = goggles()
+    accept = pretend._answer_activation
+    pretend._answer_activation = lambda p: REFUSED if p[0] == 0x35 else accept(p)
+    if answer is None:
+        send = pretend.write
+        monkeypatch.setattr(pretend, "write", lambda d: (send(d), pretend._replies.clear() if d[11] == 0x35 else 0))
+        monkeypatch.setattr(BlockReader, "_wait", lambda self, sent, timeout: device.Device._wait(self, sent, 0.05))
+    with pytest.raises(DeviceError):
+        BlockReader(pretend, wait=0.05, quiet=0.05).read_blocks("12345")
+    assert actions(pretend) == [0x35]
+
+
+def test_blocks_command_hides_values(monkeypatch, capsys):
+    pretend = goggles()
+    monkeypatch.setattr(account, "read_user_id", lambda path: "1234567890")
+    monkeypatch.setattr(cli, "use_connected", lambda kind, action: action(kind(pretend, wait=0.05, quiet=0.05)))
+    assert cli.main(["activate", "--blocks"]) == 0
+    out = capsys.readouterr().out
+    assert "Blocks: 2" in out and "serial number at 6" in out and "Activated: no" in out
+    assert "1234567890" not in out and "DEMO" not in out
+    assert actions(pretend) == [0x35]

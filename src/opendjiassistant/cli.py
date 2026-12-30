@@ -6,8 +6,8 @@ import webbrowser
 from dataclasses import asdict
 
 from . import account, activation, firmware, signing
-from .activator import Activator
-from .device import DeviceError, listen_connected, read_connected
+from .activator import Activator, BlockReader
+from .device import DeviceError, listen_connected, read_connected, use_connected
 from .server import EXPECTED, App, make_server
 from .simulator import SimulatedGoggles, SimulatedServer
 
@@ -37,7 +37,39 @@ def run_info(args):
     print(f"Loader: {info.loader or 'unknown'}\nActivated: {activated}")
 
 
+def describe_block(packet, info, user_id, now):
+    """Say where known values are in a block, without showing them or the rest."""
+    text = f"{packet.sender.kind:#04x}:{packet.sender.index}, flags {packet.flags:#04x}, {len(packet.payload)} bytes"
+    known = {"serial number": (info.serial or "unknown").encode(), "user ID": user_id.encode(), "time": now.to_bytes(4, "little")}
+    for name, value in known.items():
+        at = packet.payload.find(value)
+        text += f", {name} at {at}" if at >= 0 else f", no {name}"
+    return text
+
+
+def run_blocks(args):
+    user_id = account.read_user_id(args.service)
+
+    def read(device):
+        info, now, blocks = device.read_blocks(user_id, print)
+        return info, now, blocks, device.unknown, device.info().activated
+
+    result = use_connected(BlockReader, read)
+    if result is None:
+        raise DeviceError("no DJI device is connected")
+    info, now, blocks, unknown, activated = result
+    print(f"Blocks: {len(blocks)}")
+    for module, packet in blocks.items():
+        print(f"Module {module:#04x}: {describe_block(packet, info, user_id, now)}")
+    for packet in unknown:
+        print(f"Unknown, action {packet.payload[:1].hex()}: {describe_block(packet, info, user_id, now)}")
+    print(f"Activated: { {True: 'yes', False: 'no', None: 'unknown'}[activated] }\nNothing was sent to DJI")
+
+
 def run_activate(args):
+    if args.blocks:
+        run_blocks(args)
+        return
     if args.check:
         signing.read_activation_key(args.service)
         account.read_user_id(args.service)
@@ -129,6 +161,7 @@ def main(argv=None):
     choice = activate.add_mutually_exclusive_group()
     choice.add_argument("--demo", action="store_true", help="use pretend goggles and a pretend server")
     choice.add_argument("--check", action="store_true", help="only check that the key and user ID can be read")
+    choice.add_argument("--blocks", action="store_true", help="send connected goggles your user ID, then stop")
     versions = add("list", run_list, "list firmware versions")
     changes = add("compare", run_compare, "show which modules differ between two versions")
     changes.add_argument("old", type=firmware.check_version)
