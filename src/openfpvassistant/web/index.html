@@ -75,6 +75,8 @@
     transition: background-color .12s, border-color .12s, color .12s;
   }
   button:hover:not(:disabled) { border-color: var(--accent); background: #32373e; }
+  .choices { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+  .choices button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
   button:has(> .icon) { display: inline-flex; align-items: center; gap: 8px; }
   .icon {
     flex: none; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2;
@@ -505,7 +507,7 @@ async function watchDevices() {
       if (connected && !list.some(port => port.name === connected.port)) {
         connected = null;
         showIdle();
-        if (!$("settings").hidden) fillRows("status-rows", statusRows);
+        refreshStatus();
       }
       leaveDevice();
       continue;
@@ -527,7 +529,7 @@ async function watchDevices() {
     await loadDevice();
     if (connected) attempts = 0;
     leaveDevice();
-    if (!$("settings").hidden) fillRows("status-rows", statusRows);
+    refreshStatus();
   }
 }
 
@@ -1349,9 +1351,17 @@ function settingValue(textContent, state) {
 }
 
 /** Fills one list of the settings page, or says what went wrong. */
-async function fillRows(id, load) {
-  try { $(id).replaceChildren(...await load()); }
-  catch (error) { $(id).replaceChildren(make("li", {}, problem(error))); }
+async function fillRows(id, load, onlyChanged = false) {
+  let rows;
+  try { rows = await load(); }
+  catch (error) { rows = [make("li", {}, problem(error))]; }
+  const html = nodes => [...nodes].map(node => node.outerHTML).join("");
+  if (!onlyChanged || html(rows) !== html($(id).children)) $(id).replaceChildren(...rows);
+}
+
+/** Updates the status in the background, without closing what the user has open. */
+async function refreshStatus() {
+  if (!$("settings").hidden) await fillRows("status-rows", statusRows, true);
 }
 
 function openSettings() {
@@ -1375,13 +1385,75 @@ const showSettings = () => Promise.all([
 
 const fileSources = { installed: "From DJI Assistant 2", saved: "Saved in the app", chosen: "From your own copy" };
 
+const driverNames = { auto: "Automatic", winusb: "WinUSB", dji: "DJI Assistant 2" };
+
+// The choice whose steps are open, so they stay open when the status is updated.
+let openSteps = null;
+
+/** Shows which driver Windows has for the device, and how to get the chosen one. */
+function driverRows({ state, chosen, kind, interface: number, driver }) {
+  if (state === "unknown") return [row("USB driver", "Connect a device to check")];
+  if (state === "ready") return [row("USB driver", driverNames[kind], "good")];
+  const winusb = [
+    "Open Device Manager and choose View > Devices by connection.",
+    `Find BULK Interface below the device. Its hardware ID in Properties > Details ends in MI_${hex(number)}.`,
+    "Choose Update driver > Browse my computer > Let me pick from a list.",
+    "Choose Universal Serial Bus devices, then WinUsb Device, and confirm the warning.",
+    "Reconnect the device.",
+  ];
+  const dji = [
+    "Install DJI Assistant 2 (Consumer Drones Series), which brings the driver.",
+    "If another driver was chosen for the device in Device Manager, choose the one from DJI there.",
+    "Reconnect the device.",
+  ];
+  const list = (chosen === "dji" ? dji : winusb).map(textContent => make("li", { textContent }));
+  const steps = make("li", { hidden: openSteps !== chosen }, make("ol", {}, ...list),
+    ...(chosen === "auto" ? [line("Installing DJI Assistant 2 instead also brings a driver that works.")] : []));
+  const show = make("button", { textContent: "Show steps" });
+  show.onclick = () => {
+    steps.hidden = !steps.hidden;
+    openSteps = steps.hidden ? null : chosen;
+  };
+  const name = driverNames[chosen === "auto" ? "winusb" : chosen];
+  const item = row("USB driver", chosen === "auto" ? "Missing" : `${name} missing`, "bad", show);
+  item.title = `Interface ${number} uses ${driver ?? "no driver"}`;
+  return [item, steps];
+}
+
+/** Lets the user choose the driver on Windows. */
+function driverOption({ chosen }) {
+  const buttons = Object.entries(driverNames).map(([value, textContent]) => {
+    const button = make("button", { textContent, value });
+    button.onclick = async () => {
+      buttons.forEach(b => b.disabled = true);
+      try {
+        ({ chosen } = await api(`settings/driver/${value}`, "POST"));
+        // What is plugged in counts as new, so it is tried with this driver.
+        ports = null;
+      } catch { /* The old choice stays. */ }
+      buttons.forEach(b => b.disabled = false);
+      mark();
+      button.focus();
+      refreshStatus();
+    };
+    return button;
+  });
+  const mark = () => buttons.forEach(b => b.ariaPressed = String(b.value === chosen));
+  mark();
+  return make("li", { className: "row" }, make("span", { className: "grow", textContent: "USB driver" }),
+    make("span", { className: "choices", role: "group", ariaLabel: "USB driver" }, ...buttons));
+}
+
+const hex = number => number.toString(16).toUpperCase().padStart(2, "0");
+
 async function statusRows() {
-  const [files, account] = await Promise.all([api("assistant"), api("account")]);
-  const add = make("button", { textContent: "Add", onclick: () => showFiles(files) });
+  const [files, account, access] = await Promise.all([api("assistant"), api("account"), api("device/access")]);
+  const add = make("button", { textContent: "Add", onclick: async () => showFiles(await api("assistant")) });
   const signIn = make("button", { textContent: "Sign in", onclick: () => openSignIn(showSettings) });
   const signedIn = account.names[account.source] ?? accountNames[account.source];
   return [
     connected ? row("Device", names[connected.product] ?? connected.product, "good") : row("Device", "Not connected"),
+    ...(access ? driverRows(access) : []),
     files.ready ? row("Files from DJI", fileSources[files.source], "good")
       : row("Files from DJI", "Missing", "bad", add),
     account.source ? row("DJI account", signedIn, "good") : row("DJI account", "Not signed in", "", signIn),
@@ -1395,10 +1467,12 @@ function bytes(size) {
 }
 
 async function deviceRows() {
-  applyOptions(await api("settings"));
+  const [settings, access] = await Promise.all([api("settings"), api("device/access")]);
+  applyOptions(settings);
   return [
     optionRow("find", "Find devices automatically", options.find),
     optionRow("choose", "Choose device manually", options.choose),
+    ...(access ? [driverOption(access)] : []),
   ];
 }
 
@@ -1613,7 +1687,7 @@ $("products").replaceChildren(...Object.keys(names).map(id => {
 }));
 api("settings").then(applyOptions, () => {}).then(async () => {
   if (options.find) await loadDevice();
-  if (!$("settings").hidden) fillRows("status-rows", statusRows);
+  refreshStatus();
   watchDevices();
 });
 checkRelease().catch(() => {});
