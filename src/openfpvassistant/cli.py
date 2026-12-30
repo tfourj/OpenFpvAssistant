@@ -92,7 +92,7 @@ def run_sign_out(args):
 
 
 def run_real_activation(args):
-    print("Reading the goggles")
+    print("Reading the device")
     found = connected.find(args.service)
     release = found.package
     if release == NO_PACKAGE:
@@ -100,12 +100,14 @@ def run_real_activation(args):
     print(f"Product: {found.info.product}\nFirmware: {release}\nSerial number: ends in {found.info.serial[-4:]}")
     print(f"Account: {'signed in here' if found.source == 'app' else 'from DJI Assistant 2'}\n")
     print("This sends the serial number, firmware version and your user ID to DJI and links")
-    print("the goggles to that account. It probably cannot be undone.")
+    print("the device to that account. It probably cannot be undone.")
+    if found.info.product not in activation.TRIED_PRODUCTS:
+        print("Nobody has tried an activation with this app on this device yet.")
     if input("Type activate to go on: ").strip() != "activate":
         print("Stopped, nothing was sent to DJI")
         return
     connected.activate(found, print)
-    print("The goggles report they are activated")
+    print("The device reports that it is activated")
 
 
 def run_activate(args):
@@ -257,11 +259,11 @@ def main(argv=None):
     add("sign-out", run_sign_out, "forget the user ID saved by sign-in")
     listen = add("listen", run_listen, "show what the device sends on its own, answering nothing")
     listen.add_argument("--seconds", type=int, default=30)
-    activate = add("activate", run_activate, "activate connected goggles after you confirm")
+    activate = add("activate", run_activate, "activate a connected device after you confirm")
     choice = activate.add_mutually_exclusive_group()
     choice.add_argument("--demo", action="store_true", help="use pretend goggles and a pretend server")
     choice.add_argument("--check", action="store_true", help="only check that the key and user ID can be read")
-    choice.add_argument("--blocks", action="store_true", help="send connected goggles your user ID, then stop")
+    choice.add_argument("--blocks", action="store_true", help="send a connected device your user ID, then stop")
     install = add("update", run_update, "install a downloaded version on a connected device after you confirm")
     source = install.add_mutually_exclusive_group(required=True)
     source.add_argument("version_folder", nargs="?", metavar="folder", help="folder of a downloaded version")

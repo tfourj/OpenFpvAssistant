@@ -502,7 +502,7 @@ async function openActivation(device) {
   };
   if (!$("activation").open) $("activation").showModal();
   $("activation-close").focus();
-  showActivation(`Activate ${name}`, true, line("Reading the goggles…"));
+  showActivation(`Activate ${name}`, true, line("Reading the device…"));
   try {
     const running = await api("activation");
     if (!current()) return;
@@ -529,7 +529,7 @@ async function showReading(name, check, current) {
     try {
       const { step } = await api("activation/reading");
       if (!reading || !current()) return;
-      showActivation(`Activate ${name}`, true, line(step ?? "Reading the goggles…"));
+      showActivation(`Activate ${name}`, true, line(step ?? "Reading the device…"));
     } catch { /* The check itself reports what went wrong. */ }
     await new Promise(resolve => setTimeout(resolve, 250));
   }
@@ -547,15 +547,17 @@ function confirmActivation(device, found, current) {
     try { followActivation(device, await api("activation/start", "POST", { id: found.id }), current); }
     catch (error) { if (current()) showActivation("Activation did not start", false, problem(error)); }
   });
-  const warning = line("This sends the serial number, firmware version and your user ID to DJI and links the goggles"
+  const warning = line("This sends the serial number, firmware version and your user ID to DJI and links the device"
     + " to this account. It probably cannot be undone.");
-  showActivation(`Activate ${names[found.product] ?? found.product}`, false, list, warning, button);
+  const untried = line("Nobody has tried an activation with this app on this device yet.");
+  const notes = found.tried ? [warning] : [untried, warning];
+  showActivation(`Activate ${names[found.product] ?? found.product}`, false, list, ...notes, button);
 }
 
 async function followActivation(device, job, current) {
   while (job.state === "running") {
-    setTask("activation", { title: "Activating goggles", detail: job.step });
-    if (current()) showActivation("Activating…", true, line(job.step), line("Keep the goggles connected."));
+    setTask("activation", { title: "Activating", detail: job.step });
+    if (current()) showActivation("Activating…", true, line(job.step), line("Keep the device connected."));
     await new Promise(resolve => setTimeout(resolve, 400));
     // Keep following after the dialog is closed, so the details stay right.
     try { job = await api("activation"); }
@@ -565,7 +567,7 @@ async function followActivation(device, job, current) {
   if (job.state === "done") {
     if (current()) {
       const button = mainButton("Done", () => $("activation").close());
-      showActivation("Activated", false, line("The goggles report they are activated."), button);
+      showActivation("Activated", false, line("The device reports that it is activated."), button);
     }
     const fresh = await loadDevice();
     if (fresh && shown?.serial === fresh.serial) showDetails(shown = fresh);
@@ -628,7 +630,7 @@ async function followUpdate(job) {
     showUpdateProgress(job);
     await new Promise(resolve => setTimeout(resolve, 400));
     try { job = await api("update"); }
-    catch { /* Keep the last step, the goggles go on without the app. */ }
+    catch { /* Keep the last step, the device goes on without the app. */ }
     if (turn !== updateTurn) return;
     if (job.state !== "running") refreshSaved();
   }

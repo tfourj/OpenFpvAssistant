@@ -271,10 +271,22 @@ def test_real_command_activates_once(real, monkeypatch, capsys):
     monkeypatch.setattr("builtins.input", lambda text: "activate")
     assert cli.main(["activate"]) == 0
     out = capsys.readouterr().out
-    assert "Firmware: 01.00.0700" in out and "report they are activated" in out
+    assert "Firmware: 01.00.0700" in out and "reports that it is activated" in out
     assert "1234567890" not in out and "DEMO0000000000" not in out
     assert real[0].activated and len(real[1].received) == 1
     assert not os.path.exists(account.reply_file())
+
+
+@pytest.mark.parametrize("board, warned", [(b"zv300 gl Ver.A", False), (b"za530 Ver.A", True)])
+def test_real_command_tells_if_it_was_never_tried(monkeypatch, capsys, real, board, warned):
+    real[0].board = board
+    if warned:
+        monkeypatch.setattr(real[0], "is_air_unit", True)
+        monkeypatch.setattr(real[0], "_updater", device.AIR_UNIT.firmware)
+        monkeypatch.setattr(real[0], "_activation", AIR_UNIT_ACTIVATION)
+    monkeypatch.setattr("builtins.input", lambda text: "")
+    assert cli.main(["activate"]) == 0
+    assert ("Nobody has tried an activation" in capsys.readouterr().out) == warned
 
 
 def test_real_command_keeps_the_reply_when_a_write_fails(real, monkeypatch, capsys):

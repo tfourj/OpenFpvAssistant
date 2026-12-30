@@ -89,7 +89,7 @@ class App:
         if not self.demo:
             account.use(source, self.service)
         with self._lock:
-            # The goggles were checked for the other account.
+            # The device was checked for the other account.
             self._found = None
         return self.account()
 
@@ -134,7 +134,7 @@ class App:
         return {"modules": modules}
 
     def installed(self, product, version):
-        """Say which release the goggles' firmware module belongs to."""
+        """Say which release the device's firmware module belongs to."""
         firmware.check_version(version)
         if product not in MODULES:
             raise firmware.FirmwareError(f"the firmware module of {product} is not known")
@@ -265,7 +265,7 @@ class App:
             return dict(self._install)
 
     def start_installation(self, values):
-        """Download a version if needed and send it to the goggles, then wait for confirm_installation."""
+        """Download a version if needed and send it to the device, then wait for confirm_installation."""
         product, version, serial = (values.get(name) for name in ("product", "version", "serial"))
         if not all(isinstance(value, str) and value for value in (product, version, serial)):
             raise update.UpdateError("choose a device and a version first")
@@ -320,7 +320,7 @@ class App:
                 shown = step
                 log.add("app", step)
             with self._lock:
-                # Once the user agreed to install, stopping here would only lose sight of the goggles.
+                # Once the user agreed to install, stopping here would only lose sight of the device.
                 if self._cancelled and self._install["phase"] != "install":
                     raise update.UpdateError("stopped")
                 self._install.update(step=step, percent=percent)
@@ -395,6 +395,7 @@ class App:
         return {
             "id": key, "product": found.info.product, "serial_end": found.info.serial[-4:],
             "package": None if found.package == NO_PACKAGE else found.package, "source": found.source,
+            "tried": self.demo or found.info.product in activation.TRIED_PRODUCTS,
         }
 
     def start_activation(self, values):
@@ -402,7 +403,7 @@ class App:
             if self._activation["state"] == "running":
                 raise DeviceError("an activation is already running")
             if not self._found or values.get("id") != self._found[0]:
-                raise DeviceError("check the goggles again first")
+                raise DeviceError("check the device again first")
             found, self._found = self._found[1], None
             self._activation = {"state": "running", "step": "Starting"}
         # Not a daemon, so closing the app cannot stop it between two blocks.
@@ -427,7 +428,7 @@ class App:
         except EXPECTED as e:
             result["error"] = str(e)
         finally:
-            log.add("error" if "error" in result else "app", result.get("error", "the goggles are activated"))
+            log.add("error" if "error" in result else "app", result.get("error", "the device is activated"))
             with self._lock:
                 self._activation = result
 
