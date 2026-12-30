@@ -44,7 +44,7 @@ for FPV goggles and air units. It does not replace the older FPV Series app.
 |---|---|
 | macOS | ✅ |
 | Windows | ✅ |
-| Linux | ❓ |
+| Linux | ✅ Connecting and downloading on Ubuntu 26.04<br>❓ Installing an update |
 
 ## Install
 
