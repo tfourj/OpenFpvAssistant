@@ -55,6 +55,15 @@ export OPENFPV_SERVICE=path/to/DJIService
 The app reads the values DJI's servers check requests with from those files. The values are never shown, and they are
 not in this repo. Firmware requests send no login or serial number.
 
+## Connected devices
+
+The app window looks every 1.5 seconds for DJI devices on USB, without opening them. It only sends a device its read
+requests once after it is connected, and up to two more times if it does not answer yet. Turn this off in **Settings** to only
+search with **Refresh**.
+
+If the wrong device or none is found, turn on **Choose device manually** in **Settings**. **Choose device** on the start
+page then lists all DJI devices on USB. The chosen one is used until it is disconnected.
+
 ## Version list
 
 The app window keeps DJI's version list for 6 hours, and the configs it has read, in `cache` in the [app's

@@ -62,7 +62,7 @@ DJI's server.
 
 1. Close DJI Assistant 2, since only one app can use the device.
 2. Connect the device over USB and turn it on.
-3. Select it in the app to see its details, activate it or install a firmware version.
+3. Select it once it shows up in the app to see its details, activate it or install a firmware version.
 
 Activation needs a DJI account. It sends the serial number, firmware version and your DJI user ID to DJI.
 
