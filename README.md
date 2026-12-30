@@ -17,17 +17,19 @@ trademarks of their owner and are used here only to say what the app works with.
 
 ## Compatibility
 
-| Device | Device info | Firmware list | Activation |
-|---|---|---|---|
-| DJI Goggles 3 | Checked | Checked | Not tried |
-| DJI Goggles N3 | Checked | Checked | Checked |
-| DJI O4 Air Unit | Not tried | Checked | Not tried |
-| Other DJI devices | Not tried | Not tried | Not supported |
+✅ Works | ❌ Not supported | ❓ Not tested
+
+| Device | Device info | Firmware list | Activation | Update |
+|---|---|---|---|---|
+| DJI Goggles 3 | ✅ | ✅ | ❓ | ❓ |
+| DJI Goggles N3 | ✅ | ✅ | ✅ | ✅ |
+| DJI O4 Air Unit | ❓ | ✅ | ❓ | ❓ |
+| Other DJI devices | ❓ | ❓ | ❌ | ❌ |
 
 | System | State |
 |---|---|
-| macOS | Checked |
-| Windows, Linux | Not tried, needs files from the macOS version of DJI Assistant 2 |
+| macOS | ✅ |
+| Windows, Linux | ❓ Needs files from the macOS version of DJI Assistant 2 |
 
 The app only sends the read requests in `device.py` to a real device, except for three commands. `activate --blocks`
 sends the device your DJI user ID once, shows what it answers and stops. `activate` also sends the serial number,
