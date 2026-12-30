@@ -9,8 +9,9 @@ An open source replacement for DJI Assistant 2, starting with the DJI Goggles 3.
 | Install an update | Not included, [traced in part](docs/protocol.md#update) |
 | Activate | Pretend goggles only, [traced from the code](docs/protocol.md#activation) |
 
-The app only sends the two read requests in `device.py` to a real device. The one exception is `activate --blocks`, which
-sends goggles your DJI user ID once and shows what they answer. It does not contact DJI or finish the activation.
+The app only sends the two read requests in `device.py` to a real device. The one exception is `activate --blocks`,
+which sends goggles your DJI user ID once and shows what they answer. It does not contact DJI or finish the
+activation.
 
 ## Install
 

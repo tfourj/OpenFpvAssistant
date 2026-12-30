@@ -40,7 +40,11 @@ def run_info(args):
 def describe_block(packet, info, user_id, now):
     """Say where known values are in a block, without showing them or the rest."""
     text = f"{packet.sender.kind:#04x}:{packet.sender.index}, flags {packet.flags:#04x}, {len(packet.payload)} bytes"
-    known = {"serial number": (info.serial or "unknown").encode(), "user ID": user_id.encode(), "time": now.to_bytes(4, "little")}
+    known = {
+        "serial number": (info.serial or "unknown").encode(),
+        "user ID": user_id.encode(),
+        "time": now.to_bytes(4, "little"),
+    }
     for name, value in known.items():
         at = packet.payload.find(value)
         text += f", {name} at {at}" if at >= 0 else f", no {name}"
