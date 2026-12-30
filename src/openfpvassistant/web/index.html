@@ -24,6 +24,9 @@
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
+  /* The page stays still behind a dialog, also sideways when its scrollbar goes away. */
+  html { scrollbar-gutter: stable; }
+  html:has(dialog[open]) { overflow: hidden; }
   body {
     margin: 0; background: var(--bg); color: var(--text);
     font: 15px/1.5 Roboto, "Helvetica Neue", Arial, sans-serif;
