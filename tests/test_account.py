@@ -2,7 +2,7 @@ import plistlib
 
 import pytest
 
-from opendjiassistant import account, aes, signing
+from opendjiassistant import account, aes, cli, signing
 from opendjiassistant.account import AccountError
 from opendjiassistant.signing import SigningError
 
@@ -87,3 +87,11 @@ def test_refuses_other_files(tmp_path):
     (tmp_path / "DJIService").write_bytes(b"MZ" + b"\0" * 100)
     with pytest.raises(SigningError, match="macOS"):
         signing.read_signing_value(str(tmp_path / "DJIService"))
+
+
+def test_check_command_shows_no_values(monkeypatch, capsys):
+    monkeypatch.setattr(signing, "read_activation_key", lambda path: KEY)
+    monkeypatch.setattr(account, "read_user_id", lambda path: "1234567890123456789")
+    assert cli.main(["activate", "--check"]) == 0
+    out = capsys.readouterr().out
+    assert "User ID: found" in out and "123456789" not in out

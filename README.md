@@ -40,6 +40,7 @@ opendjiassistant                                  # app window
 opendjiassistant app --demo                       # app window with pretend goggles
 opendjiassistant info                             # connected device
 opendjiassistant listen                           # what the device sends on its own
+opendjiassistant activate --check                 # can the key and user ID be read, sends nothing
 opendjiassistant activate --demo                  # activation on pretend goggles
 opendjiassistant list
 opendjiassistant compare 01.00.1600 01.00.1700

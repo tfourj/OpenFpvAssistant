@@ -5,7 +5,7 @@ import sys
 import webbrowser
 from dataclasses import asdict
 
-from . import activation, firmware, signing
+from . import account, activation, firmware, signing
 from .activator import Activator
 from .device import DeviceError, listen_connected, read_connected
 from .server import EXPECTED, App, make_server
@@ -38,6 +38,11 @@ def run_info(args):
 
 
 def run_activate(args):
+    if args.check:
+        signing.read_activation_key(args.service)
+        account.read_user_id(args.service)
+        print("Signing key: found\nUser ID: found\nNothing was sent")
+        return
     if not args.demo:
         raise DeviceError("activating real goggles is not supported yet, use --demo to try it on pretend ones")
     goggles = SimulatedGoggles(activated=False, board=b"zv300 gl Ver.A")
@@ -121,7 +126,9 @@ def main(argv=None):
     listen = add("listen", run_listen, "show what the device sends on its own, answering nothing")
     listen.add_argument("--seconds", type=int, default=30)
     activate = add("activate", run_activate, "try an activation on pretend goggles")
-    activate.add_argument("--demo", action="store_true", help="use pretend goggles and a pretend server")
+    choice = activate.add_mutually_exclusive_group()
+    choice.add_argument("--demo", action="store_true", help="use pretend goggles and a pretend server")
+    choice.add_argument("--check", action="store_true", help="only check that the key and user ID can be read")
     versions = add("list", run_list, "list firmware versions")
     changes = add("compare", run_compare, "show which modules differ between two versions")
     changes.add_argument("old", type=firmware.check_version)
