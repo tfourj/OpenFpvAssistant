@@ -104,6 +104,18 @@ The app window keeps DJI's version list for 6 hours, and the configs it has read
 folder](#logs). **Check again** asks DJI for them anew. Versions that DJI removed from its list are shown too, but
 cannot be downloaded.
 
+## Firmware from another computer
+
+DJI may remove a version, but one you have saved can still be installed. To copy it to another computer:
+
+1. Open the version under **Firmware browser** and choose **Show in Finder**, or the same button on your system.
+2. Copy all files in that folder. Every version has its own folder and one file that ends in `.cfg.sig`.
+3. On the other computer, choose **Import files** on the start page and select all files of that version.
+
+The app only saves a version if its files match the config in it. It cannot check DJI's signature on that config, which
+the device does before it installs anything, so only import files from people you trust. A device still refuses versions
+below its [anti-rollback level](protocol.md#anti-rollback).
+
 ## DJI account
 
 Signing in sends the email and password once to DJI's account server. Only the user ID and a shortened email such as
