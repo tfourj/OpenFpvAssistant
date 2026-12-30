@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from openfpvassistant import account, connected, firmware, login, signing, simulator, update
+from openfpvassistant import account, connected, firmware, login, server, signing, simulator, update
 from openfpvassistant.device import DeviceError, DeviceInfo
 from openfpvassistant.server import App, make_server
 
@@ -61,6 +61,51 @@ def test_logs(client, monkeypatch):
 
 def test_download_needs_post(client):
     assert client("/api/firmware/zv902/download/01.00.1600")[0] == 404
+
+
+def save_version(client, version="01.00.1500"):
+    folder = os.path.join(client.app.folder, f"zv300-{version}")
+    os.makedirs(folder)
+    simulator.write_version(folder, "zv300")
+    return folder
+
+
+def test_saved_firmware_is_shown_and_removed(client, monkeypatch):
+    opened = []
+    monkeypatch.setattr(server.subprocess, "Popen", lambda command, **options: opened.append(command))
+    monkeypatch.setattr(server.sys, "platform", "darwin")
+    assert client("/api/firmware/zv300/show/01.00.1500", "POST")[0] == 502
+    folder = save_version(client)
+    reply = json.loads(client("/api/firmware/zv300/downloads")[1])
+    assert list(reply["versions"]) == ["01.00.1500"] and reply["show"] == "Show in Finder"
+    assert client("/api/firmware/zv300/show/01.00.1500", "POST")[0] == 200
+    assert opened == [["open", folder]]
+
+    client.app._job = {"state": "running"}
+    assert client("/api/firmware/zv300/remove/01.00.1500", "POST")[0] == 502 and os.path.isdir(folder)
+    client.app._job = {"state": "done", "folder": folder}
+    assert json.loads(client("/api/firmware/zv300/remove/01.00.1500", "POST")[1])["versions"] == {}
+    assert not os.path.exists(folder) and client.app.job() == {"state": "idle"}
+
+
+def test_saved_firmware_needs_the_token_and_post(client):
+    folder = save_version(client)
+    for action in ("show", "remove", "download-again"):
+        path = f"/api/firmware/zv300/{action}/01.00.1500"
+        assert client(path, "POST", **{"X-Token": "wrong"})[0] == 403 and client(path)[0] == 404
+    assert client("/api/firmware/zv300/remove/..", "POST")[0] == 502 and os.path.isdir(folder)
+
+
+def test_download_again(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(firmware, "download", lambda *args: calls.append((args[1], args[-1])))
+    for action in ("download", "download-again"):
+        client(f"/api/firmware/zv300/{action}/01.00.1500", "POST")
+        for _ in range(100):
+            if json.loads(client("/api/job")[1])["state"] == "done":
+                break
+            time.sleep(0.01)
+    assert calls == [("01.00.1500", False), ("01.00.1500", True)]
 
 
 def test_failed_download_is_reported(client, monkeypatch):

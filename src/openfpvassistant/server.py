@@ -5,6 +5,8 @@ import json
 import os
 import re
 import secrets
+import subprocess
+import sys
 import tempfile
 import threading
 import traceback
@@ -23,13 +25,16 @@ EXPECTED = (
     DeviceError, TransportError, update.UpdateError, OSError,
 )
 MAX_BODY = 16 * 1024
+# Opens a folder, and what the button for it says.
+FILE_MANAGERS = {"darwin": ("open", "Show in Finder"), "win32": ("explorer", "Show in Explorer")}
+OTHER_FILE_MANAGER = ("xdg-open", "Show in folder")
 # The page asks for these again and again while something runs.
 POLLED = ("/api/job", "/api/activation", "/api/activation/reading", "/api/update")
 
 
 class App:
     def __init__(self, folder, service=None, demo=False):
-        self.folder = os.path.expanduser(folder)
+        self.folder = os.path.abspath(os.path.expanduser(folder))
         self.service = service
         self.demo = demo
         self._usb = threading.Lock()
@@ -134,23 +139,45 @@ class App:
         with self._lock:
             self._job.update(values)
 
-    def start_download(self, product, version):
-        firmware.check_product(product)
-        firmware.check_version(version)
+    def downloads(self, product):
+        """Return the downloaded versions and whether each one is complete."""
+        show = FILE_MANAGERS.get(sys.platform, OTHER_FILE_MANAGER)[1]
+        return {"versions": firmware.find_downloads(self.folder, product), "show": show}
+
+    def show_download(self, product, version):
+        folder = firmware.version_folder(self.folder, product, version)
+        if not os.path.isdir(folder):
+            raise firmware.FirmwareError(f"{version} is not downloaded")
+        command = FILE_MANAGERS.get(sys.platform, OTHER_FILE_MANAGER)[0]
+        # Explorer reports a failure even when it worked, so the result is not checked.
+        subprocess.Popen([command, folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return {}
+
+    def remove_download(self, product, version):
+        folder = firmware.version_folder(self.folder, product, version)
+        with self._lock:
+            if self._job["state"] == "running" or self._updating():
+                raise firmware.FirmwareError("wait for the running download or update first")
+            firmware.remove(folder)
+            if self._job.get("folder") == folder:
+                self._job = {"state": "idle"}
+        return self.downloads(product)
+
+    def start_download(self, product, version, again=False):
+        folder = firmware.version_folder(self.folder, product, version)
         with self._lock:
             if self._job["state"] == "running" or self._updating():
                 raise firmware.FirmwareError("another download or an update is running")
             self._job = {"state": "running", "version": version, "done": 0, "total": 0}
-        threading.Thread(target=self._download, args=(product, version), daemon=True).start()
+        threading.Thread(target=self._download, args=(product, version, folder, again), daemon=True).start()
         return self.job()
 
-    def _download(self, product, version):
-        folder = os.path.join(self.folder, f"{product}-{version}")
+    def _download(self, product, version, folder, again):
         try:
             value = signing.read_signing_value(self.service)
             firmware.download(
                 product, version, value, folder,
-                lambda done, total: self._update(done=done, total=total),
+                lambda done, total: self._update(done=done, total=total), again,
             )
             log.add("app", f"{version} saved and verified in {folder}")
             self._update(state="done", folder=folder)
@@ -251,7 +278,7 @@ class App:
                     simulator.write_version(folder, product)
                     send(folder)
             else:
-                folder = os.path.join(self.folder, f"{product}-{version}")
+                folder = firmware.version_folder(self.folder, product, version)
                 firmware.download(product, version, signing.read_signing_value(self.service), folder, downloaded)
                 send(folder)
             result = {"state": "done"}
@@ -383,6 +410,7 @@ def make_server(app, port=0):
                 r"/api/update": app.installation,
                 r"/api/activation/reading": app.reading,
                 r"/api/firmware/([a-z0-9_-]+)": app.releases,
+                r"/api/firmware/([a-z0-9_-]+)/downloads": app.downloads,
                 r"/api/firmware/([a-z0-9_-]+)/installed/([0-9.]+)": app.installed,
                 r"/api/firmware/([a-z0-9_-]+)/changes/([0-9.]+)/([0-9.]+)": app.changes,
             })
@@ -391,6 +419,10 @@ def make_server(app, port=0):
             self._answer({
                 r"/api/logs/clear": lambda: log.clear() or {},
                 r"/api/firmware/([a-z0-9_-]+)/download/([0-9.]+)": app.start_download,
+                r"/api/firmware/([a-z0-9_-]+)/download-again/([0-9.]+)":
+                    lambda product, version: app.start_download(product, version, again=True),
+                r"/api/firmware/([a-z0-9_-]+)/show/([0-9.]+)": app.show_download,
+                r"/api/firmware/([a-z0-9_-]+)/remove/([0-9.]+)": app.remove_download,
                 r"/api/account/sign-in": lambda: app.sign_in(self._body()),
                 r"/api/account/sign-out": app.sign_out,
                 r"/api/account/use/(app|assistant)": app.use_account,
