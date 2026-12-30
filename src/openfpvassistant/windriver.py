@@ -81,6 +81,6 @@ def status(vendor, interfaces):
         driver = drivers(vendor, product).get(interface)
         kind = KINDS.get((driver or "").lower())
         if kind is None or _chosen not in (AUTO, kind):
-            return result | {"state": "missing", "interface": interface, "driver": driver}
+            return result | {"state": "missing", "interface": interface, "driver": driver, "kind": kind}
         result |= {"state": "ready", "kind": kind}
     return result

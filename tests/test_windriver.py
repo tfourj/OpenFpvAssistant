@@ -52,11 +52,12 @@ def test_settings_page_gets_the_status(client, registry, monkeypatch):
     monkeypatch.setattr(server, "list_connected", lambda: ports)
     ask = lambda: json.loads(client("/api/device/access")[1])  # noqa: E731
     missing = {"system": "windows", "state": "missing", "chosen": "auto", "interface": 4, "driver": None}
+    missing["kind"] = None
     assert ask() == missing
     registry["MI_04"] = "libusb0"
     assert ask() == {"system": "windows", "state": "ready", "chosen": "auto", "kind": "dji"}
     assert json.loads(client("/api/settings/driver/winusb", "POST")[1]) == missing | {
-        "chosen": "winusb", "driver": "libusb0",
+        "chosen": "winusb", "driver": "libusb0", "kind": "dji",
     }
     assert json.loads(client("/api/settings")[1])["driver"] == "winusb"
     assert client("/api/settings/driver/other", "POST")[0] == 404
@@ -76,6 +77,12 @@ def test_says_when_the_driver_is_missing(registry):
     with pytest.raises(transport.TransportError, match="no driver"):
         transport.BulkTransport(NoDriver())
     assert log.entries(0)[-1]["text"] == "drivers of the interfaces: 0: usbrndis6, 4: none"
+
+
+def test_opens_the_page_of_zadig(client, monkeypatch):
+    opened = []
+    monkeypatch.setattr(server, "_open_outside", opened.append)
+    assert client("/api/driver/zadig", "POST")[0] == 200 and opened == ["https://zadig.akeo.ie/"]
 
 
 @pytest.mark.parametrize("driver, chosen, used", [

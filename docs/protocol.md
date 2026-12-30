@@ -85,7 +85,7 @@ Installed config request, to the updater: `01`, the start (4 bytes) and the size
 bytes at once. The reply has the size at 1, the bytes left after it at 5 and the data at 9. `0xCF` means there is none.
 The config is the signed one of the installed version, with its anti-rollback level. This is from the code of the
 Goggles 3 updater. [TinkerGlass](https://github.com/tinkerglass-org/tinkerglass) sends the same request to a Goggles 3
-and N3 to read their release. This app has not tried it on a real device yet.
+and N3 to read their release. An N3 with 01.00.0900 answered this app too.
 
 Activation protocol request: `00` in mode 2. The reply's second byte is the protocol, 3 on the Goggles 3.
 
@@ -94,8 +94,14 @@ serial number's length is at 19 and the serial number at 20.
 
 ## Update
 
-From the code of Assistant and of the updater on a Goggles 3 with 01.00.1600. One update was
-tried on a Goggles N3, from 01.00.0100 to 01.00.0900, and worked.
+From the code of Assistant and of the updater on a Goggles 3 with 01.00.1600. These updates of a Goggles N3 worked:
+
+| From | To | System |
+|---|---|---|
+| 01.00.0100 | 01.00.0900 | macOS |
+| 01.00.0900 | 01.00.1000 | Windows, driver from DJI Assistant 2 |
+| 01.00.1000 | 01.00.0900 | Windows, WinUSB |
+
 The updater is module `0x1C`:5.
 
 1. `0x83` enters update mode. Two bytes of flags in the reply say which transfers work: bit 0 is FTP, bit 1 packets

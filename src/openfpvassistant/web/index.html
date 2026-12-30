@@ -75,6 +75,7 @@
     transition: background-color .12s, border-color .12s, color .12s;
   }
   button:hover:not(:disabled) { border-color: var(--accent); background: #32373e; }
+  #status-rows ol + button { margin: 8px 0; }
   .choices { display: inline-flex; flex-wrap: wrap; gap: 6px; }
   .choices button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
   button:has(> .icon) { display: inline-flex; align-items: center; gap: 8px; }
@@ -1414,20 +1415,26 @@ function driverRows({ state, chosen, kind, interface: number, driver }) {
   if (state === "unknown") return [row("USB driver", "Connect a device to check")];
   if (state === "ready") return [row("USB driver", driverNames[kind], "good")];
   const winusb = [
-    "Open Device Manager and choose View > Devices by connection.",
-    `Find BULK Interface below the device. Its hardware ID in Properties > Details ends in MI_${hex(number)}.`,
-    "Choose Update driver > Browse my computer > Let me pick from a list.",
-    "Choose Universal Serial Bus devices, then WinUsb Device, and confirm the warning.",
+    "Close DJI Assistant 2 and start Zadig.",
+    "Choose Options > List All Devices.",
+    `Pick BULK Interface (Interface ${number}) in the list. Leave the other interfaces alone.`,
+    "Choose WinUSB on the right of the arrow, then Replace Driver or Install Driver.",
     "Reconnect the device.",
   ];
-  const dji = [
-    "Install DJI Assistant 2 (Consumer Drones Series), which brings the driver.",
-    "If another driver was chosen for the device in Device Manager, choose the one from DJI there.",
+  const dji = kind === "winusb" ? [
+    "Open Device Manager and expand Universal Serial Bus devices.",
+    `Open BULK Interface (Interface ${number}) and choose Driver > Roll Back Driver.`,
     "Reconnect the device.",
-  ];
+  ] : ["Install DJI Assistant 2 (Consumer Drones Series), which brings the driver.", "Reconnect the device."];
   const list = (chosen === "dji" ? dji : winusb).map(textContent => make("li", { textContent }));
-  const steps = make("li", { hidden: openSteps !== chosen }, make("ol", {}, ...list),
+  const steps = make("li", { hidden: openSteps !== chosen },
+    ...(kind ? [line(`The device already has a driver that works, ${driverNames[kind]}. `
+      + "Choose Automatic below to use it, or replace it:")] : []),
+    make("ol", {}, ...list),
     ...(chosen === "auto" ? [line("Installing DJI Assistant 2 instead also brings a driver that works.")] : []));
+  if (chosen !== "dji") {
+    steps.append(make("button", { textContent: "Open Zadig website", onclick: () => api("driver/zadig", "POST") }));
+  }
   const show = make("button", { textContent: "Show steps" });
   show.onclick = () => {
     steps.hidden = !steps.hidden;
@@ -1463,7 +1470,6 @@ function driverOption({ chosen }) {
     make("span", { className: "choices", role: "group", ariaLabel: "USB driver" }, ...buttons));
 }
 
-const hex = number => number.toString(16).toUpperCase().padStart(2, "0");
 
 async function statusRows() {
   const [files, account, access] = await Promise.all([api("assistant"), api("account"), api("device/access")]);
