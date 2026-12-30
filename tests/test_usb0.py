@@ -102,21 +102,16 @@ def test_short_write_is_an_error(devices, monkeypatch):
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="asks Windows itself")
-def test_windows_requests():
-    """A pipe waits for a connection as a device waits for data."""
-    listen, already_connected = 0x110008, 535
+def test_windows_requests(tmp_path):
+    """Files answer requests the same way as devices do."""
+    get_compression, wait_for_others, unknown = 0x9003C, 0x90008, 0x93FFC
     assert usb0.open_handle(r"\\.\libusb0-9999") is None
-    kernel = usb0._kernel()
-    create = kernel.CreateNamedPipeW
-    create.restype = ctypes.c_void_p
-    create.argtypes = [ctypes.c_wchar_p, *[ctypes.c_uint32] * 6, ctypes.c_void_p]
-    path = r"\\.\pipe\openfpvassistant-test"
-    server = usb0.Handle(create(path, 3 | usb0.OVERLAPPED_IO, 0, 1, 512, 512, 0, None), kernel)
-    assert server.request(listen, timeout=50) is None
-    client = usb0.open_handle(path)
-    assert client is not None
-    with pytest.raises(usb0.DriverError) as raised:
-        server.request(listen, timeout=50)
-    assert raised.value.code == already_connected
-    client.close()
-    server.close()
+    (tmp_path / "file").write_bytes(b"data")
+    handle = usb0.open_handle(str(tmp_path / "file"))
+    data = ctypes.create_string_buffer(2)
+    assert handle.request(get_compression, data=data) == 2
+    # Lasts until someone else opens the file, so it has to be cancelled.
+    assert handle.request(wait_for_others, timeout=50) is None
+    with pytest.raises(usb0.DriverError):
+        handle.request(unknown)
+    handle.close()
