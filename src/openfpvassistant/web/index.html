@@ -79,6 +79,7 @@
   }
   button:hover:not(:disabled) { border-color: var(--accent); background: #32373e; }
   #status-rows ol + .choices { margin: 8px 0; }
+  .command { display: block; margin: 6px 0; font-size: 13px; overflow-wrap: anywhere; user-select: text; }
   .choices { display: inline-flex; flex-wrap: wrap; gap: 6px; }
   .choices button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
   button:has(> .icon) { display: inline-flex; align-items: center; gap: 8px; }
@@ -1399,19 +1400,48 @@ const accessStates = {
   ready: ["Allowed", "good"], reconnect: ["Reconnect the device", "bad"], missing: ["udev rule missing", "bad"],
 };
 
-/** Shows whether Linux lets the app open devices. Other systems need nothing. */
-function accessRow(access) {
-  const copy = make("button", { textContent: "Copy command", title: "Run it in a terminal, then reconnect the device" });
+// Kept here, as the rows are made again when the status is updated.
+const usbRule = { busy: false, error: null, steps: false };
+
+async function allowUsb() {
+  Object.assign(usbRule, { busy: true, error: null });
+  refreshStatus();
+  try {
+    await api("device/access/allow", "POST");
+    // What is plugged in counts as new, so it is tried with the new access.
+    ports = null;
+  } catch (error) { usbRule.error = error; }
+  usbRule.busy = false;
+  await refreshStatus();
+}
+
+/** Shows whether Linux lets the app open devices, and how to allow it. Other systems need nothing. */
+function accessRows({ state, command }) {
+  if (state !== "missing") return [row("USB access", ...accessStates[state])];
+  const copy = make("button", { textContent: "Copy command" });
   copy.onclick = async () => {
     try {
-      await navigator.clipboard.writeText(access.command);
+      await navigator.clipboard.writeText(command);
       copy.textContent = "Copied";
     } catch { copy.textContent = "Could not copy"; }
     setTimeout(() => copy.textContent = "Copy command", 1500);
   };
-  const item = row("USB access", ...accessStates[access.state], ...(access.state === "missing" ? [copy] : []));
-  item.title = access.state === "missing" ? access.command : "";
-  return item;
+  const steps = make("li", { hidden: !usbRule.steps },
+    make("ol", {},
+      make("li", {}, "Run this in a terminal:", make("code", { className: "command", textContent: command })),
+      make("li", { textContent: "Reconnect the device." })),
+    make("span", { className: "choices" }, copy));
+  const allow = make("button", {
+    textContent: usbRule.busy ? "Waiting…" : "Allow", disabled: usbRule.busy, onclick: allowUsb,
+    title: "Adds the udev rule. The system asks for your password.",
+  });
+  const manual = make("button", { textContent: "Do it manually" });
+  manual.onclick = () => { usbRule.steps = !(steps.hidden = !steps.hidden); };
+  return [
+    row("USB access", ...accessStates.missing, manual, allow),
+    ...(usbRule.error ? [make("li", {}, problem(usbRule.error))] : []),
+    steps,
+  ];
 }
 
 const driverNames = { auto: "Automatic", winusb: "WinUSB", dji: "DJI Assistant 2" };
@@ -1538,7 +1568,7 @@ async function statusRows() {
   const signedIn = account.names[account.source] ?? accountNames[account.source];
   return [
     connected ? row("Device", names[connected.product] ?? connected.product, "good") : row("Device", "Not connected"),
-    ...(access ? (access.system === "windows" ? driverRows(access) : [accessRow(access)]) : []),
+    ...(access ? (access.system === "windows" ? driverRows(access) : accessRows(access)) : []),
     files.ready ? row("Files from DJI", fileSources[files.source], "good")
       : row("Files from DJI", "Missing", "bad", add),
     account.source ? row("DJI account", signedIn, "good") : row("DJI account", "Not signed in", "", signIn),

@@ -33,7 +33,8 @@ with `--folder`. A module is kept only when its size and MD5 match DJI's config.
 
 ## USB access on Linux
 
-Linux only lets you open the device without root once a udev rule allows it. Add it, then reconnect the device:
+Linux only lets you open the device without root once a udev rule allows it. Choose **Allow** next to **USB access** in
+Settings, and the system asks for your password. To do it yourself instead, run this and reconnect the device:
 
 ```sh
 sudo tee /etc/udev/rules.d/70-dji-usb.rules <<'EOF'
