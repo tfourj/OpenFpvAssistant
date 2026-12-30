@@ -82,14 +82,28 @@ serial number's length is at 19 and the serial number at 20.
 
 ## Update
 
-1. `0x07` enters update mode. The reply says which transfers work: FTP, packets, serial, several files, tar, copy.
-2. `0x08` prepares the transfer.
-3. The files go over FTP, or as numbered blocks with `0x09`.
-4. `0x0A` sends an MD5 and starts the check on the device.
-5. The device reports its progress, then `0x0B` restarts it.
+From the code only. None of these have been sent.
 
-The device checks DJI's signatures itself. Not known yet: which transfer the Goggles 3 pick, and every field of the
-requests. Installing stays out until both are known, since a wrong step could leave the goggles unusable.
+1. `0x07` enters update mode. Two bytes of flags in the reply say which transfers work: FTP, packets, serial, several
+   files, tar, copy. FTP is bit 1.
+2. The signed config and all modules are packed into one tar, unless the device takes several files. `0x0C` then asks
+   for the device's status.
+3. `0x08` prepares the transfer. With FTP, the reply starts with the IP address to connect to, lowest part first, and
+   the path to upload to as text.
+4. The file goes over FTP, or as numbered blocks with `0x09`.
+5. `0x0A` sends the tar's MD5 and starts the check on the device.
+6. The device reports its progress. Assistant stops the reports with `0x41`, then `0x0B` restarts the device.
+
+| Command | Size | Payload |
+|---|---|---|
+| `0x07` | 9 | 0, a byte from the device's settings, then zeros |
+| `0x08` | 13 | 0, size of the tar at 1 (4 bytes), zeros, transfer flags at 11: `0x0001` packets, `0x0002` FTP, `0x0400` tar |
+| `0x0A` | 17 | 0, then the MD5 of the tar |
+| `0x0B` | 14 | `01 01`, 1000 at 2 (4 bytes), then zeros |
+
+The device checks DJI's signatures itself. Not known yet: which transfer the Goggles 3 and N3 pick, the second byte of
+`0x07`, how the progress reports are laid out, and how to leave update mode without installing. Installing stays out
+until they are known, since a wrong step could leave the goggles unusable.
 
 ## Activation
 
