@@ -131,7 +131,8 @@ class Device:
     def _receive(self, timeout):
         packets = self._decoder.feed(self._transport.read(timeout))
         for packet in packets:
-            log.packet("got", packet)
+            if not self._is_routine(packet):
+                log.packet("got", packet)
         return packets
 
     def _wait(self, sent, timeout):
@@ -140,6 +141,8 @@ class Device:
             reply = None
             for packet in self._receive(left):
                 same = (packet.sequence, packet.command_set, packet.command)
+                if self._is_routine(packet):
+                    continue
                 if packet.is_reply and same == (sent.sequence, sent.command_set, sent.command):
                     reply = packet
                 elif not packet.is_reply:
@@ -147,6 +150,10 @@ class Device:
             if reply:
                 return reply
         return None
+
+    def _is_routine(self, packet):
+        """Tell if a packet comes so often that it is not logged. It never answers a request."""
+        return False
 
     def _pushed(self, packet):
         """Called for packets the device sends on its own."""
