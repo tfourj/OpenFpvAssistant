@@ -13,7 +13,7 @@ trademarks of their owner and are used here only to say what the app works with.
 | Show product, firmware, serial number and activation status | Works |
 | Sign in to a DJI account | Works, with Google's captcha when DJI asks for it |
 | Activate goggles | Works on a Goggles N3, see [how it works](docs/protocol.md#activation) |
-| Install an update | Only on pretend goggles, see [what is known](docs/protocol.md#update) |
+| Install an update | Goggles N3 only, never tried on real goggles, see [what is known](docs/protocol.md#update) |
 
 ## Compatibility
 
@@ -28,10 +28,11 @@ trademarks of their owner and are used here only to say what the app works with.
 | macOS | Checked |
 | Windows, Linux | Not tried, needs files from the macOS version of DJI Assistant 2 |
 
-The app only sends the three read requests in `device.py` to a real device, except for two commands. `activate --blocks`
+The app only sends the three read requests in `device.py` to a real device, except for three commands. `activate --blocks`
 sends goggles your DJI user ID once, shows what they answer and stops. `activate` also sends the goggles' serial number,
 firmware version and your user ID to DJI and writes DJI's reply to the goggles, after you type `activate`. **Start
-Activation** in the app window does the same.
+Activation** in the app window does the same. `update` sends a downloaded version to a Goggles N3 after you type `send`
+and installs it only after you type `install`. A failed installation can leave the goggles unusable.
 
 ## Install
 
@@ -70,6 +71,7 @@ openfpvassistant activate                         # shows the goggles, then acti
 openfpvassistant activate --check                 # can the key and user ID be read, sends nothing
 openfpvassistant activate --blocks                # send connected goggles your user ID, then stop
 openfpvassistant activate --demo                  # activation on pretend goggles
+openfpvassistant update ~/Downloads/zv300-01.00.1500  # send a downloaded version, then install it once you confirm
 openfpvassistant update --demo                    # update on pretend goggles
 openfpvassistant list
 openfpvassistant compare 01.00.1600 01.00.1700

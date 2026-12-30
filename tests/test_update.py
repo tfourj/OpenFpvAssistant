@@ -5,7 +5,7 @@ import struct
 
 import pytest
 
-from openfpvassistant import log, simulator, update
+from openfpvassistant import device, log, simulator, update
 from openfpvassistant.cli import main
 from openfpvassistant.device import Device
 from openfpvassistant.duml import IS_REPLY, NEEDS_REPLY, Packet
@@ -308,16 +308,83 @@ def test_goggles_that_do_not_come_back(goggles, package):
     assert e.value.started and not goggles.updated
 
 
-def test_real_goggles_are_refused():
-    class Other(SimulatedGoggles):
-        pass
+class RealGoggles(SimulatedGoggles):
+    """Counts as real, since only SimulatedGoggles itself is pretend."""
 
+
+@pytest.fixture
+def n3(tmp_path):
+    simulator.write_version(tmp_path, "zv300")
+    goggles = RealGoggles(board=b"zv300 gl Ver.A")
+    goggles.report_every = 0.002
+    return goggles, update.load_package(tmp_path)
+
+
+def test_real_goggles_are_only_updated_if_supported(package):
+    goggles = RealGoggles()
+    with pytest.raises(UpdateError, match="not supported on zv902"):
+        install(goggles, package, serial="DEMO0000000000", confirm=lambda: True)
+    assert commands(goggles) == []
+
+
+@pytest.mark.parametrize("options", [{}, {"serial": "DEMO0000000000"}, {"confirm": lambda: True}])
+def test_real_goggles_need_a_serial_number_and_confirmation(n3, options):
+    goggles, package = n3
     with pytest.raises(TypeError):
-        Installer(Other())
+        install(goggles, package, **options)
+    assert goggles.received == []
 
 
-def test_command_only_runs_on_pretend_goggles(capsys):
+@pytest.mark.parametrize("answer", [False, None, "install"])
+def test_nothing_is_installed_without_confirmation(n3, answer):
+    goggles, package = n3
+    with pytest.raises(UpdateError, match="nothing was installed") as e:
+        install(goggles, package, serial="DEMO0000000000", confirm=lambda: answer)
+    assert not e.value.started and 0x0A not in commands(goggles)
+    assert len(goggles.update_files) == len(package.files)
+
+
+@pytest.fixture
+def connected_n3(n3, monkeypatch):
+    class Port:
+        name, product = "pretend", 0x20
+
+        def open(self):
+            return n3[0]
+
+    monkeypatch.setattr(device, "find_ports", lambda: [Port()])
+    return n3
+
+
+def run_with(monkeypatch, folder, *answers):
+    answers = list(answers)
+    monkeypatch.setattr("builtins.input", lambda text: answers.pop(0))
+    return main(["update", str(folder)])
+
+
+def test_command_updates_a_goggles_n3(connected_n3, tmp_path, monkeypatch, capsys):
+    goggles, _ = connected_n3
+    goggles.restart_after = 1
+    assert run_with(monkeypatch, tmp_path, "send", "install") == 0
+    assert goggles.updated and goggles.restarts == 1
+    out = capsys.readouterr().out
+    assert "update is done" in out and "DEMO0000000000" not in out
+
+
+def test_command_stops_before_sending(connected_n3, tmp_path, monkeypatch):
+    assert run_with(monkeypatch, tmp_path, "no") == 0
+    assert commands(connected_n3[0]) == []
+
+
+def test_command_stops_before_installing(connected_n3, tmp_path, monkeypatch, capsys):
+    assert run_with(monkeypatch, tmp_path, "send", "") == 1
+    assert "nothing was installed" in capsys.readouterr().err
+    assert 0x0A not in commands(connected_n3[0])
+
+
+def test_update_command_on_pretend_goggles(capsys):
     assert main(["update", "--demo"]) == 0
-    assert "pretend goggles are updated" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "restart" in out and "pretend goggles are updated" in out
     with pytest.raises(SystemExit):
         main(["update"])

@@ -9,7 +9,7 @@ from dataclasses import asdict
 
 from . import account, activation, connected, firmware, signing, simulator, update, window
 from .activator import Activator, BlockReader
-from .device import NO_PACKAGE, DeviceError, listen_connected, read_connected, use_connected
+from .device import NO_PACKAGE, DeviceError, listen_connected, read_connected, reopen_connected, use_connected
 from .server import EXPECTED, App, make_server
 from .simulator import SimulatedGoggles, SimulatedServer
 
@@ -125,8 +125,7 @@ def run_activate(args):
     print(f"The pretend {info.product} is activated, nothing was sent to a device or to DJI")
 
 
-def run_update(args):
-    goggles = SimulatedGoggles()
+def update_progress():
     shown = None
 
     def progress(text, percent):
@@ -134,12 +133,50 @@ def run_update(args):
         line = text if percent is None else f"{text}: {percent}%"
         if line != shown:
             shown = line
-            print(line)
+            print(line, flush=True)
 
+    return progress
+
+
+def run_real_update(folder):
+    print("Checking the files")
+    package = update.load_package(os.path.expanduser(folder))
+    info = read_connected()
+    if info is None:
+        raise DeviceError("no DJI device is connected")
+    if not info.serial:
+        raise DeviceError("the goggles did not tell their serial number")
+    print(f"Product: {info.product}\nFirmware: {info.firmware or 'unknown'}\nSerial number: ends in {info.serial[-4:]}")
+    print(f"New version: {package.version} for {package.product}, {package.size / 1e6:.0f} MB\n")
+    print("The files are sent first and nothing is installed yet. Use a full battery and keep the computer awake.")
+    if input("Type send to go on: ").strip() != "send":
+        print("Stopped, nothing was sent")
+        return
+
+    def confirm():
+        print("\nAll files arrived, nothing is installed yet. A failed installation can leave the goggles unusable.")
+        print("Going back to the old version may not be possible. The goggles restart during the installation.")
+        return input("Type install to go on: ").strip() == "install"
+
+    def install(installer):
+        installer.install(package, info.serial, update_progress(), confirm)
+        return True
+
+    if use_connected(lambda transport: update.Installer(transport, reconnect=reopen_connected), install) is None:
+        raise DeviceError("the goggles are not connected anymore")
+    print("The goggles report that the update is done")
+
+
+def run_update(args):
+    if not args.demo:
+        run_real_update(args.version_folder)
+        return
+    goggles = SimulatedGoggles()
+    goggles.restart_after = 2
     with tempfile.TemporaryDirectory() as folder:
         simulator.write_version(folder)
         package = update.load_package(folder)
-        update.Installer(goggles).install(package, progress=progress)
+        update.Installer(goggles, reconnect=lambda: iter([goggles])).install(package, progress=update_progress())
     print("The pretend goggles are updated, nothing was sent to a device or to DJI")
 
 
@@ -225,8 +262,10 @@ def main(argv=None):
     choice.add_argument("--demo", action="store_true", help="use pretend goggles and a pretend server")
     choice.add_argument("--check", action="store_true", help="only check that the key and user ID can be read")
     choice.add_argument("--blocks", action="store_true", help="send connected goggles your user ID, then stop")
-    install = add("update", run_update, "install made-up firmware on pretend goggles")
-    install.add_argument("--demo", action="store_true", required=True, help="real goggles are not supported yet")
+    install = add("update", run_update, "install a downloaded version on a connected Goggles N3 after you confirm")
+    source = install.add_mutually_exclusive_group(required=True)
+    source.add_argument("version_folder", nargs="?", metavar="folder", help="folder of a downloaded version")
+    source.add_argument("--demo", action="store_true", help="install made-up firmware on pretend goggles")
     versions = add("list", run_list, "list firmware versions")
     changes = add("compare", run_compare, "show which modules differ between two versions")
     changes.add_argument("old", type=firmware.check_version)

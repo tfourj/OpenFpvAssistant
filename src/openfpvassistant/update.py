@@ -1,4 +1,4 @@
-"""Installs firmware on pretend goggles. It refuses real ones until this was tried further."""
+"""Installs firmware on goggles. Among real ones, only those in REAL_PRODUCTS are accepted."""
 
 import contextlib
 import os
@@ -22,6 +22,8 @@ START_FILE, END_FILE, BLOCK = 1, 3, 4
 # The action and the block number come before the data.
 MAX_BLOCK = MAX_LENGTH - OVERHEAD - 5
 READ_EVERY = 32
+# Real goggles that may be updated.
+REAL_PRODUCTS = ("zv300",)
 SEND_TRIES = 3
 STOP_REPORTS = 4
 UPGRADING, FINISHED, REBOOTING = 3, 4, 6
@@ -204,8 +206,6 @@ class Installer(Device):
     """
 
     def __init__(self, transport, silence=1200.0, stall=15.0, reconnect=None):
-        if type(transport) is not SimulatedGoggles:
-            raise TypeError("updates only run on simulated goggles for now")
         super().__init__(transport)
         self._silence = silence
         self._stall = stall
@@ -230,12 +230,20 @@ class Installer(Device):
         except (DeviceError, TransportError) as e:
             raise UpdateError(f"{what}: {e}", started)
 
-    def install(self, package, serial=None, progress=lambda text, percent: None):
-        """Install a package on the goggles with this serial number. They restart on their own."""
+    def install(self, package, serial=None, progress=lambda text, percent: None, confirm=None):
+        """Install a package on the goggles with this serial number. They restart on their own.
+
+        confirm is asked once everything has arrived. Nothing is installed unless it returns True.
+        """
+        real = type(self._transport) is not SimulatedGoggles
+        if real and (not serial or confirm is None):
+            raise TypeError("real goggles need a serial number and a confirmation")
         progress("Checking the goggles", None)
         info = self.info()
         if info.product not in MODULES or info.firmware is None:
             raise UpdateError(f"updates are not known for {info.product}")
+        if real and info.product not in REAL_PRODUCTS:
+            raise UpdateError(f"updates are not supported on {info.product} yet")
         if info.product != package.product:
             raise UpdateError(f"this firmware is for {package.product}, not {info.product}")
         if serial is not None and info.serial != serial:
@@ -246,6 +254,8 @@ class Installer(Device):
         progress("Entering update mode", None)
         package_type = self._enter()
         self._send_files(package, package_type, progress)
+        if confirm is not None and confirm() is not True:
+            raise UpdateError("stopped, nothing was installed, restart the goggles")
         progress("The goggles check the package", None)
         self._reports.clear()
         # From here a lost reply can mean that the goggles are already writing.
