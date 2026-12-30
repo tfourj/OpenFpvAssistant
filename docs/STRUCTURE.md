@@ -16,6 +16,7 @@
 | `src/openfpvassistant/firmware.py` | Version list, signed config and checked downloads |
 | `src/openfpvassistant/log.py` | Recent messages, requests and errors for the Logs view |
 | `src/openfpvassistant/server.py` | Local server behind the app window |
+| `src/openfpvassistant/window.py` | Opens the app window |
 | `src/openfpvassistant/web/index.html` | App window |
 | `src/openfpvassistant/cli.py` | Commands |
 | `src/openfpvassistant/simulator.py` | Pretend goggles and activation server for tests and `--demo` |

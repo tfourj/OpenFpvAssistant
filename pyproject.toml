@@ -9,7 +9,7 @@ description = "Open source alternative to DJI Assistant 2 for FPV goggles"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-dependencies = ["pyusb>=1.2", "libusb-package>=1.0", "pyserial>=3.5"]
+dependencies = ["pyusb>=1.2", "libusb-package>=1.0", "pyserial>=3.5", "pywebview>=5"]
 
 [project.optional-dependencies]
 test = ["pytest>=8"]

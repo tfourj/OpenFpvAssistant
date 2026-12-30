@@ -61,6 +61,7 @@ not in this repo. Firmware requests send no login or serial number.
 ```sh
 openfpvassistant                                  # app window
 openfpvassistant app --demo                       # app window with pretend goggles
+openfpvassistant app --browser                    # in your browser instead
 openfpvassistant info                             # connected device
 openfpvassistant sign-in                          # asks for your DJI email and password
 openfpvassistant sign-out

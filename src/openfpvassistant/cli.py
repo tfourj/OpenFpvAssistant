@@ -6,7 +6,7 @@ import sys
 import webbrowser
 from dataclasses import asdict
 
-from . import account, activation, connected, firmware, signing
+from . import account, activation, connected, firmware, signing, window
 from .activator import Activator, BlockReader
 from .device import NO_PACKAGE, DeviceError, listen_connected, read_connected, use_connected
 from .server import EXPECTED, App, make_server
@@ -14,11 +14,18 @@ from .simulator import SimulatedGoggles, SimulatedServer
 
 
 def run_app(args):
-    server, url = make_server(App(args.folder, args.service, args.demo), args.port)
-    print(f"Open {url}\nPress Ctrl+C to stop.", flush=True)
-    if not args.no_browser:
-        webbrowser.open(url)
+    app = App(args.folder, args.service, args.demo)
+    server, url = make_server(app, args.port)
     try:
+        if not args.browser and not args.no_browser:
+            try:
+                window.show(server, url, app.busy)
+                return
+            except window.WindowError as e:
+                print(f"{e}, using the browser instead", file=sys.stderr)
+        print(f"Open {url}\nPress Ctrl+C to stop.", flush=True)
+        if not args.no_browser:
+            webbrowser.open(url)
         server.serve_forever()
     except KeyboardInterrupt:
         pass
@@ -210,7 +217,8 @@ def main(argv=None):
     for command in (app, fetch):
         command.add_argument("--folder", default="~/Downloads", help="where downloads go")
     app.add_argument("--port", type=int, default=0)
-    app.add_argument("--no-browser", action="store_true")
+    app.add_argument("--browser", action="store_true", help="open in the browser instead of a window")
+    app.add_argument("--no-browser", action="store_true", help="only print the link")
     app.add_argument("--demo", action="store_true", help="show pretend goggles instead of a real device")
 
     argv = list(sys.argv[1:] if argv is None else argv)

@@ -161,6 +161,11 @@ class App:
         with self._lock:
             return dict(self._activation)
 
+    def busy(self):
+        """Whether an activation is running, which must not be cut off."""
+        with self._lock:
+            return self._activation["state"] == "running"
+
     def reading(self):
         with self._lock:
             return {"step": self._reading}
