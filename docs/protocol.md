@@ -130,8 +130,11 @@ firmware, 4 for the same version, 5 for cancelled, 6 for a timeout, 8 for the wr
 too old.
 
 The FTP server needs a user and a password, which it compares with `/etc/ftp.conf`. A Goggles 3 with 01.00.1600 does not
-have that file, so its server refuses every login. Assistant has one login for the older goggles and the Goggles 3. A
-Goggles N3 refused it outside update mode.
+have that file, so its server refuses every login. Assistant has one login for the older goggles and the Goggles 3. It
+sets none for the N3, and its FTP code then uses `anonymous`. An N3 refused both outside update mode.
+
+Assistant also picks update method 1 for the N3 and 4 for the Goggles 3. The steps above are from method 4, method 1 is
+not traced yet.
 
 The device checks DJI's signatures itself. `update --demo` runs all steps except `0x0C`, whose layout is not known. Real
 goggles are refused until the login is known, since a wrong step could leave them unusable.
