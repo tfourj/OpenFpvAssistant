@@ -15,7 +15,7 @@ DJI's vendor ID is `0x2CA3`. Assistant uses a USB serial port or a bulk interfac
 | `0x1023` | 1 | `0x83` | `0x02` |
 | Others | 4 | `0x85` | `0x04` |
 
-The Goggles 3 are `0x0020`, so they use the last row. The app opens an interface only when it has both endpoints.
+The Goggles 3 and N3 are `0x0020`, so they use the last row. The app opens an interface only when it has both endpoints.
 
 ## Packets
 
@@ -36,11 +36,11 @@ The Goggles 3 are `0x0020`, so they use the last row. The app opens an interface
 Numbers are little endian. The computer is type `0x0A`, index 1. Assistant sends its first request to type `0x1F` and
 talks to whichever module answers.
 
-On the Goggles 3 that reply has the board name but no version. These modules know more:
+On the Goggles 3 and N3 that reply has the board name but not the firmware version. These modules know more:
 
 | Type | Index | Answers |
 |---|---|---|
-| `0x1C` | 3 | Version of module `2803` |
+| `0x1C` | 3 | Version of module `2803`, Goggles 3 only |
 | `0x1C` | 4 | Activation, protocol 3 |
 | `0x1C` | 5 | Version of module `2805` |
 
@@ -108,4 +108,7 @@ message DeviceActiveV3 {
 ```
 
 No update step shows up in this code. The firmware version is sent along, so DJI's server could still refuse old
-firmware. Activation needs a DJI login and goggles that are not activated yet, so it cannot be tested for now.
+firmware. Activation needs a DJI login.
+
+A new Goggles N3 with module version 10.00.34.34, older than any version DJI lists, reports protocol 3 and not
+activated. Its status reply has the same layout.

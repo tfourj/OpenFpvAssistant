@@ -5,7 +5,7 @@ An open source replacement for DJI Assistant 2, starting with the DJI Goggles 3.
 | Feature | State |
 |---|---|
 | List, compare and download firmware | Works |
-| Show product, firmware module, serial number and activation status | Works, checked on a Goggles 3 with 01.00.1600 |
+| Show product, firmware module, serial number and activation status | Works, checked on a Goggles 3 and a Goggles N3 |
 | Install an update | Not included, [traced in part](docs/protocol.md#update) |
 | Activate | Not included, [traced in part](docs/protocol.md#activation) |
 
