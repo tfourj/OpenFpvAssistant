@@ -36,14 +36,16 @@ with `--folder`. A module is kept only when its size and MD5 match DJI's config.
 The app works with the driver that DJI Assistant 2 (Consumer Drones Series) installs and with WinUSB, which comes with
 Windows. It uses the one the device has. To use only one of them, choose it under **USB driver** in **Settings**.
 
-If you have DJI Assistant 2 installed, there is nothing to do. Otherwise, choose WinUSB for one interface of the device,
-`MI_04` for the Goggles 3 and N3:
+If you have DJI Assistant 2 installed, there is nothing to do. Otherwise, choose WinUSB for one interface of the device
+with [Zadig](https://zadig.akeo.ie/), interface 4 for the Goggles 3 and N3:
 
-1. Open **Device Manager** and choose **View > Devices by connection**.
-2. Find **BULK Interface** below the device. Its hardware ID in **Properties > Details** ends in `MI_04`.
-3. Choose **Update driver > Browse my computer > Let me pick from a list**.
-4. Choose **Universal Serial Bus devices**, then **WinUsb Device**, and confirm the warning.
-5. Reconnect the device.
+1. Start Zadig and choose **Options > List All Devices**.
+2. Pick **BULK Interface (Interface 4)** in the list. Leave the other interfaces alone.
+3. Choose **WinUSB** on the right of the arrow, then **Replace Driver** or **Install Driver**.
+4. Reconnect the device.
+
+To go back, open the interface in **Device Manager** under **Universal Serial Bus devices** and choose **Driver > Roll Back
+Driver**.
 
 ## What is sent to the device
 
