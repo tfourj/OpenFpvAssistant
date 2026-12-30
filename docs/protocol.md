@@ -93,7 +93,8 @@ requests. Installing stays out until both are known, since a wrong step could le
 
 ## Activation
 
-From the code only, except the status reads, the first three steps and their messages. Nothing has been sent to DJI.
+Steps 1 to 5 activated a Goggles N3 with DJI's server on 2026-12-30, with `00.00.0000` as the release. The N3 sent one
+block, and the signed one was 160 bytes. Step 6 and the refusals are from the code only.
 `activate --demo` runs steps 1 to 5 on pretend goggles, which follow these notes and so cannot prove them right. This
 is protocol 3, which Assistant uses for the Goggles 3 and N3. All messages are command `0x32`, and the first payload
 byte is the action.
@@ -198,7 +199,7 @@ server could still refuse it.
 
 ### Login
 
-From the code only. Assistant uses its own form, not a DJI web page. It posts `userName`, `password`, `areaCode` and,
+Traced from the code, and it worked with DJI's server on 2026-12-30. Assistant uses its own form, not a DJI web page. It posts `userName`, `password`, `areaCode` and,
 when asked, `captchaTicket` to `https://account-api.dji.com/apis/apprest/v1/user_login`. The password is sent as typed,
 over HTTPS. `areaCode` is `86` for Chinese phone numbers and empty for email addresses.
 

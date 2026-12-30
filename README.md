@@ -11,8 +11,8 @@ trademarks of their owner and are used here only to say what the app works with.
 |---|---|
 | List, compare and download firmware | Works |
 | Show product, firmware, serial number and activation status | Works |
-| Sign in to a DJI account | Shows DJI's captcha, not tried with DJI yet |
-| Activate goggles | [Traced from the code](docs/protocol.md#activation), not tried with DJI yet |
+| Sign in to a DJI account | Works, with Google's captcha when DJI asks for it |
+| Activate goggles | Works on a Goggles N3, see [how it works](docs/protocol.md#activation) |
 | Install an update | Not included, [traced in part](docs/protocol.md#update) |
 
 ## Compatibility
@@ -20,7 +20,7 @@ trademarks of their owner and are used here only to say what the app works with.
 | Device | Device info | Firmware list | Activation |
 |---|---|---|---|
 | DJI Goggles 3 | Checked | Checked | Not supported |
-| DJI Goggles N3 | Checked | Checked | Not tried with DJI yet |
+| DJI Goggles N3 | Checked | Checked | Checked |
 | Other DJI devices | Not tried | Not tried | Not supported |
 
 | System | State |
