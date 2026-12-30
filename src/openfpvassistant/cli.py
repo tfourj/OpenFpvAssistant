@@ -16,7 +16,9 @@ from .simulator import SimulatedServer
 
 
 def run_app(args):
-    app = App(args.folder, args.service, args.demo, account.cache_folder())
+    # A demo leaves the saved settings alone.
+    settings_file = None if args.demo else account.settings_file()
+    app = App(args.folder, args.service, args.demo, account.cache_folder(), settings_file)
     server, url = make_server(app, args.port)
     try:
         if not args.browser and not args.no_browser:

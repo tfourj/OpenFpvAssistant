@@ -99,7 +99,7 @@ def follow(client):
 @pytest.fixture
 def without_files(client, tmp_path, readable):
     client.app.service = str(tmp_path / "missing")
-    assert json.loads(client("/api/assistant")[1]) == {"state": "idle", "ready": False}
+    assert json.loads(client("/api/assistant")[1]) == {"state": "idle", "ready": False, "source": "chosen"}
     return client
 
 
@@ -108,7 +108,7 @@ def test_app_takes_an_installer(without_files):
     status, body = client("/api/assistant/installer", "POST", b"PK" * 500_000)
     assert status == 200 and "not the installer" in json.loads(body)["error"]
     status, body = client("/api/assistant/installer", "POST", make_installer() + bytes(2_000_000))
-    assert (status, json.loads(body)) == (200, {"state": "done", "ready": True})
+    assert (status, json.loads(body)) == (200, {"state": "done", "ready": True, "source": "saved"})
     assert client.app.service == assistant.saved_service()
 
 
@@ -116,7 +116,7 @@ def test_app_gets_the_files_from_dji(without_files, serve_file):
     address, asked = serve_file(make_installer())
     client = without_files
     assert json.loads(client("/api/assistant/download", "POST")[1])["state"] == "running"
-    assert follow(client) == {"state": "done", "ready": True}
+    assert follow(client) == {"state": "done", "ready": True, "source": "saved"}
     assert asked == ["/DJI.pkg"]
 
 
@@ -137,7 +137,7 @@ def test_download_can_be_cancelled(without_files, monkeypatch):
     without_files("/api/assistant/download", "POST")
     assert without_files("/api/assistant/download", "POST")[0] == 502
     without_files("/api/assistant/cancel", "POST")
-    assert follow(without_files) == {"state": "idle", "ready": False}
+    assert follow(without_files) == {"state": "idle", "ready": False, "source": "chosen"}
 
 
 def test_other_sites_cannot_send_an_installer(client):

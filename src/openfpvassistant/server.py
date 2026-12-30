@@ -5,26 +5,32 @@ import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import traceback
+import webbrowser
 from dataclasses import asdict
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 
-from . import about, account, activation, assistant, connected, firmware, known, log, login, signing, simulator, update
+from . import __version__, about, account, activation, assistant, connected, firmware, known, log, login
+from . import releases as app_releases
+from . import signing, simulator, update
 from .activator import Activator, BlockReader
-from .cache import Cache
+from .cache import Cache, files_size
 from .device import MODULES, NO_PACKAGE, Device, DeviceError, use_connected
+from .settings import Settings
 from .simulator import SimulatedServer
 from .transport import TransportError
 
 EXPECTED = (
     firmware.FirmwareError, signing.SigningError, account.AccountError, login.LoginError,
-    DeviceError, TransportError, update.UpdateError, assistant.AssistantError, OSError,
+    DeviceError, TransportError, update.UpdateError, assistant.AssistantError,
+    app_releases.ReleaseError, OSError,
 )
 MAX_BODY = 16 * 1024
 # DJI's installer has 567 MB.
@@ -43,11 +49,12 @@ class Stopped(Exception):
 
 
 class App:
-    def __init__(self, folder, service=None, demo=False, cache_folder=None):
+    def __init__(self, folder, service=None, demo=False, cache_folder=None, settings_file=None):
         self.folder = os.path.abspath(os.path.expanduser(folder))
         self.service = service
         self.demo = bool(demo)
         self._cache = Cache(cache_folder)
+        self._settings = Settings(settings_file, app_releases.is_beta(f"v{__version__}"))
         self._usb = threading.Lock()
         self._lock = threading.Lock()
         self._queue = []
@@ -81,9 +88,11 @@ class App:
         """Say whether the files from DJI Assistant 2 are there, and how getting them goes."""
         with self._lock:
             files = dict(self._files)
+            service = self.service
         if not self._ready and files["state"] != "running":
             self._ready = assistant.is_ready(self.service)
-        return files | {"ready": self._ready}
+        sources = {signing.DEFAULT_SERVICE: "installed", assistant.saved_service(): "saved"}
+        return files | {"ready": self._ready, "source": sources.get(service, "chosen")}
 
     def _begin_files(self):
         with self._lock:
@@ -224,9 +233,54 @@ class App:
         folder = firmware.version_folder(self.folder, product, version)
         if not os.path.isdir(folder):
             raise firmware.FirmwareError(f"{version} is not downloaded")
-        command = FILE_MANAGERS.get(sys.platform, OTHER_FILE_MANAGER)[0]
-        # Explorer reports a failure even when it worked, so the result is not checked.
-        subprocess.Popen([command, folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        _open_outside(folder)
+        return {}
+
+    def show_firmware_folder(self):
+        os.makedirs(self.folder, exist_ok=True)
+        _open_outside(self.folder)
+        return {}
+
+    def storage(self):
+        """Return how much the app has saved, in bytes."""
+        versions = firmware.find_files(self.folder)
+        saved = os.path.dirname(assistant.saved_service())
+        parent = self.folder
+        while not os.path.isdir(parent):
+            parent = os.path.dirname(parent)
+        return {
+            "firmware": sum(map(files_size, versions.values())), "versions": len(versions),
+            "assistant": files_size(os.path.join(saved, os.path.basename(name)) for name in assistant.FILES),
+            "cache": self._cache.size(), "logs": files_size(log.files()),
+            "free": shutil.disk_usage(parent).free, "folder": self.folder,
+            "show": FILE_MANAGERS.get(sys.platform, OTHER_FILE_MANAGER)[1],
+        }
+
+    def clear_storage(self, kind):
+        if kind == "cache":
+            self._cache.clear()
+        else:
+            log.remove_files()
+        return self.storage()
+
+    def settings(self):
+        return self._settings.get()
+
+    def set_option(self, name, value):
+        self._settings.set(name, value == "on")
+        return self.settings()
+
+    def skip_release(self, tag):
+        app_releases.page(tag)
+        self._settings.set("skipped", tag)
+        return self.settings()
+
+    def check_release(self):
+        """Look for a newer version of this app."""
+        return {"version": app_releases.check(self._settings.get()["beta"])}
+
+    def open_release(self, tag):
+        _open_outside(app_releases.page(tag))
         return {}
 
     def remove_download(self, product, version):
@@ -492,6 +546,22 @@ class App:
                 self._activation = result
 
 
+def _open_outside(target):
+    """Open a folder in the file manager or an address in the browser."""
+    if sys.platform == "win32" and target.startswith("https://"):
+        webbrowser.open(target)
+        return
+    command = FILE_MANAGERS.get(sys.platform, OTHER_FILE_MANAGER)[0]
+    environment = dict(os.environ)
+    if getattr(sys, "frozen", False) and sys.platform.startswith("linux"):
+        # Other programs must not load the libraries that came with a packaged app.
+        environment.pop("LD_LIBRARY_PATH", None)
+        if original := environment.get("LD_LIBRARY_PATH_ORIG"):
+            environment["LD_LIBRARY_PATH"] = original
+    # Explorer reports a failure even when it worked, so the result is not checked.
+    subprocess.Popen([command, target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=environment)
+
+
 def make_server(app, port=0):
     token = secrets.token_urlsafe(24)
     page = resources.files(__package__).joinpath("web/index.html").read_bytes()
@@ -535,6 +605,9 @@ def make_server(app, port=0):
                 r"/api/device": app.device,
                 r"/api/downloads": app.queue,
                 r"/api/logs/([0-9]{1,15})": lambda after: {"entries": log.entries(int(after)), "file": log.saved_to()},
+                r"/api/settings": app.settings,
+                r"/api/storage": app.storage,
+                r"/api/release": app.check_release,
                 r"/api/assistant": app.files,
                 r"/api/account": app.account,
                 r"/api/activation": app.activation,
@@ -557,6 +630,11 @@ def make_server(app, port=0):
                     lambda product, version: app.start_download(product, version, again=True),
                 r"/api/firmware/([a-z0-9_-]+)/show/([0-9.]+)": app.show_download,
                 r"/api/firmware/([a-z0-9_-]+)/remove/([0-9.]+)": app.remove_download,
+                r"/api/settings/(updates|beta)/(on|off)": app.set_option,
+                r"/api/storage/clear/(cache|logs)": app.clear_storage,
+                r"/api/storage/show": app.show_firmware_folder,
+                r"/api/release/skip/(v[0-9a-z.-]+)": app.skip_release,
+                r"/api/release/open/(v[0-9a-z.-]+)": app.open_release,
                 r"/api/assistant/download": app.download_files,
                 r"/api/assistant/cancel": app.cancel_files,
                 r"/api/assistant/installer": self._take_installer,

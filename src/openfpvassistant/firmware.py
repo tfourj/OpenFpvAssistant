@@ -308,6 +308,17 @@ def find_downloads(parent, product):
     return found
 
 
+def find_files(parent):
+    """Return the paths of all downloaded files, for each folder of a version."""
+    found = {}
+    with contextlib.suppress(FileNotFoundError, NotADirectoryError):
+        for name in os.listdir(parent):
+            version = name.rpartition("-")[2]
+            if VERSION.fullmatch(version) and (paths := _firmware_files(os.path.join(parent, name))):
+                found[name] = paths
+    return found
+
+
 def _firmware_files(folder):
     if os.path.islink(folder) or not os.path.isdir(folder):
         return []

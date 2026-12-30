@@ -25,6 +25,7 @@
 | `src/openfpvassistant/cache.py` | Keeps DJI's version lists and configs for the app window |
 | `src/openfpvassistant/known.py` | Built-in versions, merged with DJI's list in the app window |
 | `src/openfpvassistant/about.py` | Version and commit shown in the app |
+| `src/openfpvassistant/settings.py` | Keeps the choices from the settings page |
 | `src/openfpvassistant/releases.py` | Looks for a newer version of the app on GitHub |
 | `src/openfpvassistant/server.py` | Local server behind the app window |
 | `src/openfpvassistant/window.py` | Opens the app window |

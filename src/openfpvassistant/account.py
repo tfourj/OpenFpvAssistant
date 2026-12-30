@@ -46,6 +46,10 @@ def cache_folder():
     return os.path.join(os.path.dirname(account_file()), "cache")
 
 
+def settings_file():
+    return os.path.join(os.path.dirname(account_file()), "settings.json")
+
+
 def assistant_folder():
     return os.path.join(os.path.dirname(account_file()), "assistant")
 

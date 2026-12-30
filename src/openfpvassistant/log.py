@@ -82,6 +82,18 @@ def clear():
         _entries.clear()
 
 
+def files():
+    """Return the paths of the saved log."""
+    return [_path, f"{_path}.old"] if _path else []
+
+
+def remove_files():
+    with _lock:
+        for path in files():
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(path)
+
+
 def packet(direction, item):
     """Record a USB message, with its contents only when they are known to be harmless."""
     command = item.command_set, item.command

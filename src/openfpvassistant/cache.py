@@ -1,5 +1,6 @@
 """Keeps DJI's version lists and configs, so the app window asks DJI only when needed."""
 
+import contextlib
 import json
 import os
 import threading
@@ -43,6 +44,25 @@ class Cache:
             self._save(path, raw)
             return config
 
+    def _files(self):
+        """Return the paths of everything kept here."""
+        found = []
+        with contextlib.suppress(OSError):
+            for product in os.listdir(self._folder or ""):
+                folder = os.path.join(self._folder, product)
+                if not os.path.islink(folder) and os.path.isdir(folder):
+                    names = [n for n in os.listdir(folder) if n == "list.json" or n.endswith(".cfg.sig")]
+                    found += [os.path.join(folder, name) for name in names]
+        return found
+
+    def size(self):
+        return files_size(self._files())
+
+    def clear(self):
+        with self._lock:
+            for path in self._files():
+                os.remove(path)
+
     def _path(self, product, name):
         return os.path.join(self._folder, product, name) if self._folder else None
 
@@ -83,6 +103,15 @@ class Cache:
                 write_private(path, data)
             except OSError as e:
                 log.add("error", f"cannot save to the cache: {e}")
+
+
+def files_size(paths):
+    """Return the bytes of these files together. Missing ones count as nothing."""
+    size = 0
+    for path in paths:
+        with contextlib.suppress(OSError):
+            size += os.path.getsize(path)
+    return size
 
 
 def _read(path):
