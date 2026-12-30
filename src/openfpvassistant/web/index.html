@@ -75,6 +75,11 @@
     transition: background-color .12s, border-color .12s, color .12s;
   }
   button:hover:not(:disabled) { border-color: var(--accent); background: #32373e; }
+  select {
+    font: inherit; color: var(--text); background: var(--button); border: 1px solid var(--edge);
+    border-radius: 8px; padding: 8px 12px;
+  }
+  select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button:has(> .icon) { display: inline-flex; align-items: center; gap: 8px; }
   .icon {
     flex: none; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2;
@@ -1394,25 +1399,50 @@ function accessRow(access) {
   return item;
 }
 
-const driverStates = {
-  unknown: ["Connect a device to check"], ready: ["Ready", "good"], missing: ["WinUSB missing", "bad"],
-};
+const driverNames = { auto: "Automatic", winusb: "WinUSB", dji: "DJI Assistant 2" };
 
-/** Shows whether Windows has a driver for the device that the app can use, and how to choose one. */
-function driverRows({ state, interface: number, driver }) {
-  if (state !== "missing") return [row("USB driver", ...driverStates[state])];
-  const steps = make("li", { hidden: true }, make("ol", {}, ...[
+/** Shows which driver Windows has for the device, and how to get the chosen one. */
+function driverRows({ state, chosen, kind, interface: number, driver }) {
+  if (state === "unknown") return [row("USB driver", "Connect a device to check")];
+  if (state === "ready") return [row("USB driver", driverNames[kind], "good")];
+  const winusb = [
     "Open Device Manager and choose View > Devices by connection.",
     `Find BULK Interface below the device. Its hardware ID in Properties > Details ends in MI_${hex(number)}.`,
     "Choose Update driver > Browse my computer > Let me pick from a list.",
     "Choose Universal Serial Bus devices, then WinUsb Device, and confirm the warning.",
     "Reconnect the device.",
-  ].map(textContent => make("li", { textContent }))),
-  line("DJI Assistant 2 cannot use the device meanwhile. To go back, choose its old driver in the same place."));
+  ];
+  const dji = [
+    "Install DJI Assistant 2 (Consumer Drones Series), which brings the driver.",
+    "If another driver was chosen for the device in Device Manager, choose the one from DJI there.",
+    "Reconnect the device.",
+  ];
+  const list = (chosen === "dji" ? dji : winusb).map(textContent => make("li", { textContent }));
+  const steps = make("li", { hidden: true }, make("ol", {}, ...list),
+    ...(chosen === "auto" ? [line("Installing DJI Assistant 2 instead also brings a driver that works.")] : []));
   const show = make("button", { textContent: "Show steps", onclick: () => steps.hidden = !steps.hidden });
-  const item = row("USB driver", ...driverStates.missing, show);
+  const name = driverNames[chosen === "auto" ? "winusb" : chosen];
+  const item = row("USB driver", chosen === "auto" ? "Missing" : `${name} missing`, "bad", show);
   item.title = `Interface ${number} uses ${driver ?? "no driver"}`;
   return [item, steps];
+}
+
+/** Lets the user choose the driver on Windows. */
+function driverOption({ chosen }) {
+  const select = make("select", { ariaLabel: "USB driver" },
+    ...Object.entries(driverNames).map(([value, textContent]) => make("option", { value, textContent })));
+  select.value = chosen;
+  select.onchange = async () => {
+    select.disabled = true;
+    try {
+      ({ chosen } = await api(`settings/driver/${select.value}`, "POST"));
+      // What is plugged in counts as new, so it is tried with this driver.
+      ports = null;
+    } catch { select.value = chosen; }
+    select.disabled = false;
+    fillRows("status-rows", statusRows);
+  };
+  return make("li", { className: "row" }, make("span", { className: "grow", textContent: "USB driver" }), select);
 }
 
 const hex = number => number.toString(16).toUpperCase().padStart(2, "0");
@@ -1438,10 +1468,12 @@ function bytes(size) {
 }
 
 async function deviceRows() {
-  applyOptions(await api("settings"));
+  const [settings, access] = await Promise.all([api("settings"), api("device/access")]);
+  applyOptions(settings);
   return [
     optionRow("find", "Find devices automatically", options.find),
     optionRow("choose", "Choose device manually", options.choose),
+    ...(access?.system === "windows" ? [driverOption(access)] : []),
   ];
 }
 
