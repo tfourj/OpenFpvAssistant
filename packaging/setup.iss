@@ -17,7 +17,7 @@ DisableWelcomePage=no
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
-; The app may be updating goggles, so it is never closed from here. packaging/app.py creates this mutex.
+; packaging/app.py creates this mutex. CloseApp asks first, this stops a silent install.
 AppMutex={#Name}
 CloseApplications=no
 SetupIconFile={#Icon}
@@ -51,6 +51,38 @@ ClickFinish=
 var
   IsUpdate: Boolean;
   DesktopBox, RunBox: TNewCheckBox;
+
+// Asks the app to close like its close button does. It refuses while it updates or activates a device.
+function CloseApp: Boolean;
+var
+  Text: String;
+  Code, I: Integer;
+begin
+  Result := True;
+  Text := '{#Name} is open. Choose OK to close it and continue.';
+  while CheckForMutexes('{#Name}') do begin
+    if MsgBox(Text, mbConfirmation, MB_OKCANCEL) <> IDOK then begin
+      Result := False;
+      Exit;
+    end;
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM "{#Name}.exe"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    for I := 1 to 50 do
+      if CheckForMutexes('{#Name}') then
+        Sleep(200);
+    Text := '{#Name} is still open. It stays open while it updates or activates a device.' + #13#10#13#10 +
+      'Wait until that is done, then choose OK to try again.';
+  end;
+end;
+
+function InitializeSetup: Boolean;
+begin
+  Result := WizardSilent or CloseApp;
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  Result := UninstallSilent or CloseApp;
+end;
 
 function ShortcutPath: String;
 begin

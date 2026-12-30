@@ -24,6 +24,9 @@
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
+  /* The page stays still behind a dialog, also sideways when its scrollbar goes away. */
+  html { scrollbar-gutter: stable; }
+  html:has(dialog[open]) { overflow: hidden; }
   body {
     margin: 0; background: var(--bg); color: var(--text);
     font: 15px/1.5 Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -170,7 +173,6 @@
   .port { display: flex; align-items: center; gap: 10px; padding: 11px 14px; text-align: left; }
   .port small { margin-left: auto; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
   .cards .searching { grid-column: 1 / -1; }
-  #logs { margin-bottom: 20px; }
   #tasks { position: fixed; right: 24px; bottom: 24px; z-index: 2; display: grid; justify-items: end; gap: 10px; }
   #task-toggle {
     display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px); padding: 10px 16px;
@@ -201,8 +203,14 @@
     width: 18px; height: 18px; border: 2.5px solid var(--line); border-top-color: var(--accent); border-radius: 50%;
     animation: turn .8s linear infinite;
   }
+  #logs {
+    width: min(1000px, calc(100vw - 32px)); height: calc(100vh - 64px); max-height: none; padding: 16px 24px 24px;
+  }
+  #logs[open] { display: flex; flex-direction: column; }
+  #logs .head { flex: none; margin-right: 40px; }
+  #logs h2 { margin-right: auto; }
   #entries {
-    height: 320px; margin: 0; overflow: auto; font: 12px/1.6 ui-monospace, Menlo, Consolas, monospace;
+    flex: 1; min-height: 0; margin: 0; overflow: auto; font: 12px/1.6 ui-monospace, Menlo, Consolas, monospace;
     white-space: pre-wrap; overflow-wrap: anywhere;
   }
   #entries time, #entries .kind { color: var(--muted); }
@@ -224,7 +232,7 @@
   <div class="brand"><b>OpenFpv</b>Assistant</div>
   <div class="tools">
     <button id="add-files" data-icon="failed" hidden>Add DJI files</button>
-    <button id="show-logs" data-icon="logs" aria-expanded="false" aria-controls="logs">Logs</button>
+    <button id="show-logs" data-icon="logs" aria-haspopup="dialog">Logs</button>
     <button id="show-settings" data-icon="settings" aria-label="Settings" title="Settings"></button>
     <div class="menu">
       <button id="account" hidden></button>
@@ -233,15 +241,6 @@
   </div>
 </div></div>
 <main>
-  <section id="logs" class="panel" hidden>
-    <div class="head">
-      <h2>Logs</h2>
-      <button id="copy-logs" class="end">Copy</button>
-      <button id="clear-logs">Clear</button>
-    </div>
-    <div id="entries" tabindex="0" role="log" aria-label="Logs"></div>
-    <p id="log-file" class="muted" hidden></p>
-  </section>
   <div id="home">
     <div class="head">
       <h1>Connected devices</h1>
@@ -328,6 +327,16 @@
   <button id="ports-close" class="plain close" aria-label="Close">✕</button>
   <h2 id="ports-title">Choose device</h2>
   <div id="ports-body" class="steps" aria-live="polite"></div>
+</dialog>
+<dialog id="logs" aria-labelledby="logs-title">
+  <button id="logs-close" class="plain close" aria-label="Close">✕</button>
+  <div class="head">
+    <h2 id="logs-title">Logs</h2>
+    <button id="copy-logs">Copy</button>
+    <button id="clear-logs">Clear</button>
+  </div>
+  <div id="entries" tabindex="0" role="log" aria-label="Logs"></div>
+  <p id="log-file" class="muted" hidden></p>
 </dialog>
 <dialog id="release" aria-labelledby="release-title">
   <button id="release-close" class="plain close" aria-label="Close">✕</button>
@@ -567,7 +576,7 @@ async function openPorts(error) {
 
 /** Closes the page of a device that is gone, but not under an open dialog. */
 function leaveDevice() {
-  if (document.querySelector("dialog[open]")) return;
+  if (document.querySelector("dialog[open]:not(#logs)")) return;
   const isGone = device => device && connected?.serial !== device.serial;
   if (isGone(previous)) previous = null;
   if (!isGone(shown)) return;
@@ -1666,6 +1675,11 @@ async function checkRelease() {
 let lastEntry = 0;
 let logTimer = null;
 
+function isBeside({ clientX: x, clientY: y, target }) {
+  const box = target.getBoundingClientRect();
+  return x < box.left || x > box.right || y < box.top || y > box.bottom;
+}
+
 function logLine({ time, kind, text }) {
   const date = new Date(time * 1000);
   const clock = date.toLocaleTimeString("en-GB") + "." + String(date.getMilliseconds()).padStart(3, "0");
@@ -1692,15 +1706,19 @@ async function loadLogs() {
     if (atEnd && fresh.length) list.scrollTop = list.scrollHeight;
   } catch { /* The app was closed, the entries so far stay readable. */ }
   clearTimeout(logTimer);
-  if (!$("logs").hidden) logTimer = setTimeout(loadLogs, 1000);
+  if ($("logs").open) logTimer = setTimeout(loadLogs, 1000);
 }
 
 $("show-logs").onclick = () => {
-  const open = $("logs").hidden;
-  $("logs").hidden = !open;
-  $("show-logs").setAttribute("aria-expanded", open);
-  if (open) loadLogs();
+  $("logs").showModal();
+  $("entries").scrollTop = $("entries").scrollHeight;
+  loadLogs();
 };
+$("logs-close").onclick = () => $("logs").close();
+// A click beside the logs closes them, but not one that began inside, such as selecting text.
+let pressedBeside = false;
+$("logs").onpointerdown = event => { pressedBeside = event.target === $("logs") && isBeside(event); };
+$("logs").onclick = event => { if (pressedBeside && event.target === $("logs") && isBeside(event)) $("logs").close(); };
 $("copy-logs").onclick = async () => {
   const text = [...$("entries").children].map(entry => entry.textContent).join("\n");
   try {

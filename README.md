@@ -58,7 +58,7 @@ the system warns on the first start.
 | Windows, portable | `windows-x64-portable.zip` | Extract it and start `OpenFpvAssistant.exe`. Settings are saved in `%APPDATA%`, as with the installer |
 | Linux | `linux-x64.tar.gz` | Extract it and start `OpenFpvAssistant` in the folder. Allow [USB access](docs/usage.md#usb-access-on-linux) once |
 
-To update on Windows, close the app and start the new installer. Uninstalling keeps your settings and downloads.
+To update on Windows, start the new installer. It asks to close the app if it is open. Uninstalling keeps your settings and downloads.
 
 On the first start, the app may ask for two files from DJI Assistant 2 (Consumer Drones Series). Choose **Get from DJI** to
 download them from DJI's server.
