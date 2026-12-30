@@ -88,10 +88,11 @@ def test_user_agent(serve):
     address, _ = serve(answer)
     request = urllib.request.Request(address, b"x", {"User-Agent": "OpenFpvAssistant"})
     outgoing.open_request(request, 5).close()
+    outgoing.open_request(urllib.request.Request(address, b"x"), 5).close()
     choose(user_agent="Pilot/1.0")
     outgoing.open_request(request, 5).close()
     outgoing.open_request(urllib.request.Request(address, b"x"), 5).close()
-    assert sent == [["OpenFpvAssistant"], ["Pilot/1.0"], ["Pilot/1.0"]]
+    assert sent == [["OpenFpvAssistant"], [outgoing.USER_AGENT], ["Pilot/1.0"], ["Pilot/1.0"]]
 
 
 @pytest.mark.parametrize("text, address", [

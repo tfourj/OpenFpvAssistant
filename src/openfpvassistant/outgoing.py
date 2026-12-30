@@ -3,6 +3,11 @@
 import re
 import urllib.request
 
+# Chrome's on a Mac, as sign in names a Mac on every system. Chrome only ever changes the first number.
+USER_AGENT = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/160.0.0.0 Safari/537.36"
+)
 MAX_USER_AGENT = 256
 # Python can only use HTTP proxies. They can carry HTTPS without reading it.
 PROXY = re.compile(r"(?:http://)?([A-Za-z0-9._-]{1,253}|\[[0-9A-Fa-f:.]{2,45}\]):(\d{1,5})/?", re.ASCII)
@@ -26,7 +31,7 @@ def chosen():
 
 
 def check_user_agent(text):
-    """Return the user agent to send, or None for Python's own."""
+    """Return the user agent to send, or None for the default."""
     text = text.strip()
     if len(text) > MAX_USER_AGENT or not all(" " <= c <= "~" for c in text):
         raise RequestError(f"use up to {MAX_USER_AGENT} English letters, numbers and symbols")
@@ -64,8 +69,8 @@ def open_request(request, timeout, redirects=True, system_proxy=True, chosen_pro
     """Send a request, or only an address, and return the reply."""
     if isinstance(request, str):
         request = urllib.request.Request(request)
-    if _chosen["user_agent"]:
-        request.add_header("User-Agent", _chosen["user_agent"])
+    if _chosen["user_agent"] or not request.has_header("User-agent"):
+        request.add_header("User-Agent", _chosen["user_agent"] or USER_AGENT)
     handlers = [] if redirects else [_NoRedirect]
     if chosen_proxy and _chosen["proxy"]:
         handlers.append(_ChosenProxy(_chosen["proxy"]))
