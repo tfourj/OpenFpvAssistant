@@ -1394,6 +1394,29 @@ function accessRow(access) {
   return item;
 }
 
+const driverStates = {
+  unknown: ["Connect a device to check"], ready: ["Ready", "good"], missing: ["WinUSB missing", "bad"],
+};
+
+/** Shows whether Windows has a driver for the device that the app can use, and how to choose one. */
+function driverRows({ state, interface: number, driver }) {
+  if (state !== "missing") return [row("USB driver", ...driverStates[state])];
+  const steps = make("li", { hidden: true }, make("ol", {}, ...[
+    "Open Device Manager and choose View > Devices by connection.",
+    `Find the entry of the device whose hardware ID in Properties > Details ends in MI_${hex(number)}.`,
+    "Choose Update driver > Browse my computer > Let me pick from a list.",
+    "Choose Universal Serial Bus devices, then WinUsb Device, and confirm the warning.",
+    "Reconnect the device.",
+  ].map(textContent => make("li", { textContent }))),
+  line("DJI Assistant 2 cannot use the device meanwhile. To go back, choose its old driver in the same place."));
+  const show = make("button", { textContent: "Show steps", onclick: () => steps.hidden = !steps.hidden });
+  const item = row("USB driver", ...driverStates.missing, show);
+  item.title = `Interface ${number} uses ${driver ?? "no driver"}`;
+  return [item, steps];
+}
+
+const hex = number => number.toString(16).toUpperCase().padStart(2, "0");
+
 async function statusRows() {
   const [files, account, access] = await Promise.all([api("assistant"), api("account"), api("device/access")]);
   const add = make("button", { textContent: "Add", onclick: () => showFiles(files) });
@@ -1401,7 +1424,7 @@ async function statusRows() {
   const signedIn = account.names[account.source] ?? accountNames[account.source];
   return [
     connected ? row("Device", names[connected.product] ?? connected.product, "good") : row("Device", "Not connected"),
-    ...(access ? [accessRow(access)] : []),
+    ...(access ? (access.system === "windows" ? driverRows(access) : [accessRow(access)]) : []),
     files.ready ? row("Files from DJI", fileSources[files.source], "good")
       : row("Files from DJI", "Missing", "bad", add),
     account.source ? row("DJI account", signedIn, "good") : row("DJI account", "Not signed in", "", signIn),
