@@ -25,11 +25,17 @@ EXPECTED = (
     DeviceError, TransportError, update.UpdateError, OSError,
 )
 MAX_BODY = 16 * 1024
+# States of a download that has not ended.
+ACTIVE = ("waiting", "running", "stopping")
 # Opens a folder, and what the button for it says.
 FILE_MANAGERS = {"darwin": ("open", "Show in Finder"), "win32": ("explorer", "Show in Explorer")}
 OTHER_FILE_MANAGER = ("xdg-open", "Show in folder")
 # The page asks for these again and again while something runs.
-POLLED = ("/api/job", "/api/activation", "/api/activation/reading", "/api/update")
+POLLED = ("/api/downloads", "/api/activation", "/api/activation/reading", "/api/update")
+
+
+class Stopped(Exception):
+    """The user cancelled a download."""
 
 
 class App:
@@ -39,7 +45,8 @@ class App:
         self.demo = demo
         self._usb = threading.Lock()
         self._lock = threading.Lock()
-        self._job = {"state": "idle"}
+        self._queue = []
+        self._working = False
         self._found = None
         self._activation = {"state": "idle"}
         self._reading = None
@@ -131,14 +138,6 @@ class App:
         before, after, exact = firmware.find_release(releases, version, part_version)
         return {"before": before, "after": after, "exact": exact}
 
-    def job(self):
-        with self._lock:
-            return dict(self._job)
-
-    def _update(self, **values):
-        with self._lock:
-            self._job.update(values)
-
     def downloads(self, product):
         """Return the downloaded versions and whether each one is complete."""
         show = FILE_MANAGERS.get(sys.platform, OTHER_FILE_MANAGER)[1]
@@ -156,37 +155,89 @@ class App:
     def remove_download(self, product, version):
         folder = firmware.version_folder(self.folder, product, version)
         with self._lock:
-            if self._job["state"] == "running" or self._updating():
+            if self._updating() or self._find_active(product, version):
                 raise firmware.FirmwareError("wait for the running download or update first")
             firmware.remove(folder)
-            if self._job.get("folder") == folder:
-                self._job = {"state": "idle"}
+            self._queue = [job for job in self._queue if job["folder"] != folder]
         return self.downloads(product)
 
+    def queue(self):
+        with self._lock:
+            return {"downloads": [dict(job) for job in self._queue]}
+
+    def _find_active(self, product=None, version=None):
+        """Return the downloads that are waiting or running, of one version or of all."""
+        return [
+            job for job in self._queue
+            if job["state"] in ACTIVE and (product is None or (job["product"], job["version"]) == (product, version))
+        ]
+
     def start_download(self, product, version, again=False):
+        """Add a version to the queue. Downloads run one after another."""
         folder = firmware.version_folder(self.folder, product, version)
         with self._lock:
-            if self._job["state"] == "running" or self._updating():
-                raise firmware.FirmwareError("another download or an update is running")
-            self._job = {"state": "running", "version": version, "done": 0, "total": 0}
-        threading.Thread(target=self._download, args=(product, version, folder, again), daemon=True).start()
-        return self.job()
+            if self._updating():
+                raise firmware.FirmwareError("wait for the running update first")
+            if self._find_active(product, version):
+                raise firmware.FirmwareError(f"{version} is already in the queue")
+            self._queue = [job for job in self._queue if job["folder"] != folder]
+            self._queue.append({
+                "id": secrets.token_urlsafe(8), "product": product, "version": version, "folder": folder,
+                "again": again, "state": "waiting", "done": 0, "total": 0,
+            })
+            if not self._working:
+                self._working = True
+                threading.Thread(target=self._work, daemon=True).start()
+        return self.queue()
 
-    def _download(self, product, version, folder, again):
+    def cancel_download(self, key):
+        with self._lock:
+            for job in self._find_active():
+                if job["id"] == key:
+                    job["state"] = "stopped" if job["state"] == "waiting" else "stopping"
+        return self.queue()
+
+    def clear_downloads(self):
+        """Forget the downloads that have ended. Their files stay."""
+        with self._lock:
+            self._queue = self._find_active()
+        return self.queue()
+
+    def _work(self):
+        while True:
+            with self._lock:
+                job = next((job for job in self._queue if job["state"] == "waiting"), None)
+                if job is None:
+                    self._working = False
+                    return
+                job["state"] = "running"
+            result = self._download(job)
+            with self._lock:
+                job.update(result)
+
+    def _download(self, job):
+        version = job["version"]
+
+        def progress(done, total):
+            with self._lock:
+                if job["state"] == "stopping":
+                    raise Stopped("stopped")
+                job.update(done=done, total=total)
+
         try:
             value = signing.read_signing_value(self.service)
-            firmware.download(
-                product, version, value, folder,
-                lambda done, total: self._update(done=done, total=total), again,
-            )
-            log.add("app", f"{version} saved and verified in {folder}")
-            self._update(state="done", folder=folder)
+            firmware.download(job["product"], version, value, job["folder"], progress, job["again"])
+        except Stopped:
+            log.add("app", f"download of {version} stopped")
+            return {"state": "stopped"}
         except EXPECTED as e:
             log.add("error", f"{version}: {e}")
-            self._update(state="failed", error=str(e))
-        except Exception:
-            self._update(state="failed", error="the download stopped unexpectedly")
-            raise
+            return {"state": "failed", "error": str(e)}
+        except Exception as e:
+            log.add("error", type(e).__name__ + "\n" + "".join(traceback.format_tb(e.__traceback__)))
+            return {"state": "failed", "error": "the download stopped unexpectedly"}
+        log.add("app", f"{version} saved and verified in {job['folder']}")
+        return {"state": "done"}
 
     def _updating(self):
         return self._install["state"] in ("running", "confirm")
@@ -205,8 +256,8 @@ class App:
         if not self.demo and product not in update.REAL_PRODUCTS:
             raise update.UpdateError(f"updates are not supported on {product} yet")
         with self._lock:
-            if self._updating() or self._job["state"] == "running":
-                raise update.UpdateError("another download or an update is running")
+            if self._updating() or self._find_active():
+                raise update.UpdateError("wait for the running downloads or update first")
             self._cancelled = False
             self._answered.clear()
             self._install = {
@@ -403,7 +454,7 @@ def make_server(app, port=0):
                 return
             self._answer({
                 r"/api/device": app.device,
-                r"/api/job": app.job,
+                r"/api/downloads": app.queue,
                 r"/api/logs/([0-9]{1,15})": lambda after: {"entries": log.entries(int(after)), "file": log.saved_to()},
                 r"/api/account": app.account,
                 r"/api/activation": app.activation,
@@ -418,6 +469,8 @@ def make_server(app, port=0):
         def do_POST(self):
             self._answer({
                 r"/api/logs/clear": lambda: log.clear() or {},
+                r"/api/downloads/clear": app.clear_downloads,
+                r"/api/downloads/cancel/([A-Za-z0-9_-]+)": app.cancel_download,
                 r"/api/firmware/([a-z0-9_-]+)/download/([0-9.]+)": app.start_download,
                 r"/api/firmware/([a-z0-9_-]+)/download-again/([0-9.]+)":
                     lambda product, version: app.start_download(product, version, again=True),

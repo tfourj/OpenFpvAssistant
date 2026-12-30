@@ -46,13 +46,13 @@ def test_other_sites_are_refused(client, headers):
 def test_logs(client, monkeypatch):
     client("/api/device")
     client("/api/account/sign-in", "POST", VALUES)
-    client("/api/job")
+    client("/api/downloads")
     monkeypatch.setattr(client.app, "sign_out", lambda: {}["private"])
     assert client("/api/account/sign-out", "POST")[0] == 500
     entries = json.loads(client("/api/logs/0")[1])["entries"]
     shown = "\n".join(entry["text"] for entry in entries)
     assert "GET /api/device" in shown and "POST /api/account/sign-in" in shown and "KeyError" in shown
-    assert not any(value in shown for value in ("hunter2", "a@example.com", "/api/job", "/api/logs", "DEMO0000"))
+    assert not any(value in shown for value in ("hunter2", "a@example.com", "/api/downloads", "/api/logs", "DEMO0000"))
     assert json.loads(client(f"/api/logs/{entries[-1]['id']}")[1]) == {"entries": [], "file": None}
     assert client("/api/logs/0", **{"X-Token": "wrong"})[0] == 403
     assert client("/api/logs/clear", "POST")[0] == 200
@@ -61,6 +61,15 @@ def test_logs(client, monkeypatch):
 
 def test_download_needs_post(client):
     assert client("/api/firmware/zv902/download/01.00.1600")[0] == 404
+
+
+def follow_downloads(client):
+    for _ in range(500):
+        jobs = json.loads(client("/api/downloads")[1])["downloads"]
+        if not any(job["state"] in server.ACTIVE for job in jobs):
+            return jobs
+        time.sleep(0.01)
+    raise AssertionError(f"still {jobs}")
 
 
 def save_version(client, version="01.00.1500"):
@@ -81,11 +90,12 @@ def test_saved_firmware_is_shown_and_removed(client, monkeypatch):
     assert client("/api/firmware/zv300/show/01.00.1500", "POST")[0] == 200
     assert opened == [["open", folder]]
 
-    client.app._job = {"state": "running"}
+    job = {"product": "zv300", "version": "01.00.1500", "folder": folder, "state": "running"}
+    client.app._queue = [job]
     assert client("/api/firmware/zv300/remove/01.00.1500", "POST")[0] == 502 and os.path.isdir(folder)
-    client.app._job = {"state": "done", "folder": folder}
+    job["state"] = "done"
     assert json.loads(client("/api/firmware/zv300/remove/01.00.1500", "POST")[1])["versions"] == {}
-    assert not os.path.exists(folder) and client.app.job() == {"state": "idle"}
+    assert not os.path.exists(folder) and client.app.queue() == {"downloads": []}
 
 
 def test_saved_firmware_needs_the_token_and_post(client):
@@ -101,10 +111,7 @@ def test_download_again(client, monkeypatch):
     monkeypatch.setattr(firmware, "download", lambda *args: calls.append((args[1], args[-1])))
     for action in ("download", "download-again"):
         client(f"/api/firmware/zv300/{action}/01.00.1500", "POST")
-        for _ in range(100):
-            if json.loads(client("/api/job")[1])["state"] == "done":
-                break
-            time.sleep(0.01)
+        assert [job["state"] for job in follow_downloads(client)] == ["done"]
     assert calls == [("01.00.1500", False), ("01.00.1500", True)]
 
 
@@ -114,12 +121,60 @@ def test_failed_download_is_reported(client, monkeypatch):
 
     monkeypatch.setattr(firmware, "download", fail)
     assert client("/api/firmware/zv902/download/01.00.1600", "POST")[0] == 200
-    for _ in range(100):
-        job = json.loads(client("/api/job")[1])
-        if job["state"] != "running":
-            break
-        time.sleep(0.01)
+    [job] = follow_downloads(client)
     assert (job["state"], job["error"]) == ("failed", "no luck")
+    assert json.loads(client("/api/downloads/clear", "POST")[1]) == {"downloads": []}
+
+
+def test_downloads_wait_for_each_other(client, monkeypatch):
+    reached, go_on = threading.Event(), threading.Event()
+    calls = []
+
+    def download(product, version, value, folder, progress, again):
+        calls.append(version)
+        progress(1, 4)
+        reached.set()
+        assert go_on.wait(5)
+        progress(4, 4)
+
+    monkeypatch.setattr(firmware, "download", download)
+    for version in ("01.00.0900", "01.00.1000", "01.00.1100", "01.00.1300"):
+        assert client(f"/api/firmware/zv300/download/{version}", "POST")[0] == 200
+    assert reached.wait(5)
+    jobs = json.loads(client("/api/downloads")[1])["downloads"]
+    assert [job["state"] for job in jobs] == ["running", "waiting", "waiting", "waiting"]
+    assert (jobs[0]["done"], jobs[0]["total"]) == (1, 4)
+    # The same version is not added twice, and its files are not removed or installed meanwhile.
+    assert client("/api/firmware/zv300/download/01.00.1000", "POST")[0] == 502
+    assert client("/api/firmware/zv300/remove/01.00.1000", "POST")[0] == 502
+    assert post(client, "start", **CHOSEN)[0] == 502
+
+    assert client(f"/api/downloads/cancel/{jobs[2]['id']}", "POST")[0] == 200
+    left = json.loads(client(f"/api/downloads/cancel/{jobs[0]['id']}", "POST")[1])["downloads"]
+    assert [job["state"] for job in left] == ["stopping", "waiting", "stopped", "waiting"]
+    assert len(json.loads(client("/api/downloads/clear", "POST")[1])["downloads"]) == 3
+    go_on.set()
+    assert [job["state"] for job in follow_downloads(client)] == ["stopped", "done", "done"]
+    assert calls == ["01.00.0900", "01.00.1000", "01.00.1300"]
+
+
+def test_queue_goes_on_after_an_unexpected_error(client, monkeypatch):
+    secret = "hunter2"
+
+    def download(product, version, *args):
+        if version == "01.00.0900":
+            raise KeyError(secret)
+
+    monkeypatch.setattr(firmware, "download", download)
+    for version in ("01.00.0900", "01.00.1000"):
+        client(f"/api/firmware/zv300/download/{version}", "POST")
+    assert [job["state"] for job in follow_downloads(client)] == ["failed", "done"]
+    assert secret not in client("/api/logs/0")[1].decode()
+
+
+def test_queue_needs_the_token_and_post(client):
+    for path in ("/api/downloads/clear", "/api/downloads/cancel/x"):
+        assert client(path, "POST", **{"X-Token": "wrong"})[0] == 403 and client(path)[0] == 404
 
 
 VALUES = json.dumps({"account": "a@example.com", "password": "hunter2"})

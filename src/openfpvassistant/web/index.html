@@ -19,6 +19,7 @@
     --on-accent: #00212b;
     --bad: #ff9b87;
     --danger: #ff6b6b;
+    --good: #5fd38a;
     --folder: #f3c14b;
   }
   * { box-sizing: border-box; }
@@ -44,7 +45,7 @@
   .menu > div button { display: block; width: 100%; padding-left: 30px; text-align: left; position: relative; }
   .menu [aria-pressed="true"]::before { content: "✓"; position: absolute; left: 10px; color: var(--accent); }
   .menu hr { margin: 6px 0; border: 0; border-top: 1px solid var(--line); }
-  main { padding-top: 14px; padding-bottom: 48px; }
+  main { padding-top: 14px; padding-bottom: 96px; }
   .head { display: flex; align-items: center; gap: 12px; min-height: 36px; margin-bottom: 14px; }
   h1, h2 { margin: 0; font-size: 15px; font-weight: 400; color: var(--muted); text-transform: uppercase; }
   .head h1.name { font-size: 20px; color: var(--text); text-transform: none; }
@@ -101,7 +102,7 @@
   #orb { display: block; width: 168px; margin: 0 auto 28px; }
   #orb.busy g { transform-origin: 84px 72px; animation: turn 4s linear infinite; }
   @keyframes turn { to { transform: rotate(1turn); } }
-  @media (prefers-reduced-motion: reduce) { #orb.busy g { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { #orb.busy g { animation: none; } .spinner { animation-duration: 4s; } }
   .steps { display: grid; gap: 20px; margin-top: 14px; text-align: center; }
   .steps p { margin: 0; color: var(--muted); }
   .steps p.error { color: var(--bad); }
@@ -147,7 +148,37 @@
   tr:is(.changed, .added) td:nth-child(2) { color: var(--accent); }
   tr.removed td:nth-child(2) { color: var(--danger); }
   .empty { margin: 0; color: var(--muted); }
-  #job, #logs { margin-bottom: 20px; }
+  #logs { margin-bottom: 20px; }
+  #tasks { position: fixed; right: 24px; bottom: 24px; z-index: 2; display: grid; justify-items: end; gap: 10px; }
+  #task-toggle {
+    display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px); padding: 10px 16px;
+    border-radius: 999px; box-shadow: 0 8px 28px rgb(0 0 0 / .45);
+  }
+  #task-percent { color: var(--muted); font-variant-numeric: tabular-nums; }
+  #task-count {
+    min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--accent); color: var(--on-accent);
+    font-size: 12px; font-weight: 600; line-height: 20px;
+  }
+  #task-percent:empty, #task-count:empty { display: none; }
+  #task-panel {
+    width: min(380px, calc(100vw - 32px)); max-height: min(420px, calc(100vh - 120px)); overflow: auto;
+    padding: 16px 18px; box-shadow: 0 12px 40px rgb(0 0 0 / .5);
+  }
+  #task-panel .head { min-height: 32px; margin-bottom: 6px; }
+  #task-panel .head button { padding: 3px 10px; font-size: 13px; }
+  #task-list li { display: flex; align-items: center; gap: 12px; padding: 12px 0; }
+  #task-list li > div { flex: 1; min-width: 0; }
+  #task-list b { display: block; font-weight: 600; }
+  #task-list small { display: block; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  #task-list progress { display: block; height: 6px; margin-top: 6px; }
+  #task-list button { padding: 6px; }
+  .mark { display: grid; flex: none; place-items: center; width: 20px; height: 20px; color: var(--muted); }
+  .mark[data-state="done"] { color: var(--good); }
+  .mark[data-state="failed"] { color: var(--danger); }
+  .spinner {
+    width: 18px; height: 18px; border: 2.5px solid var(--line); border-top-color: var(--accent); border-radius: 50%;
+    animation: turn .8s linear infinite;
+  }
   #entries {
     height: 320px; margin: 0; overflow: auto; font: 12px/1.6 ui-monospace, Menlo, Consolas, monospace;
     white-space: pre-wrap; overflow-wrap: anywhere;
@@ -160,6 +191,7 @@
     .brand { font-size: 14px; }
     .bar > div { flex-wrap: wrap; }
     .bar .tools { margin-left: auto; }
+    #tasks { right: 16px; bottom: 16px; }
     dialog { padding: 44px 24px 28px; }
   }
 </style>
@@ -185,7 +217,6 @@
     <div id="entries" tabindex="0" role="log" aria-label="Logs"></div>
     <p id="log-file" class="muted" hidden></p>
   </section>
-  <section id="job" class="panel" hidden aria-live="polite"></section>
   <div id="home">
     <div class="head">
       <h1>Connected devices</h1>
@@ -205,6 +236,21 @@
     <section id="firmware" class="panel" aria-live="polite"></section>
   </div>
 </main>
+<div id="tasks" hidden>
+  <section id="task-panel" class="panel" aria-label="Running tasks" hidden>
+    <div class="head">
+      <h2>Tasks</h2>
+      <button id="clear-tasks" class="end">Clear finished</button>
+    </div>
+    <ul id="task-list"></ul>
+  </section>
+  <button id="task-toggle" aria-expanded="false" aria-controls="task-panel">
+    <span id="task-mark" class="mark"></span>
+    <span id="task-title" role="status"></span>
+    <span id="task-percent"></span>
+    <span id="task-count"></span>
+  </button>
+</div>
 <dialog id="sign-in" aria-labelledby="sign-in-title">
   <button id="sign-in-close" class="plain close" aria-label="Close">✕</button>
   <h2 id="sign-in-title">Sign in to your DJI account</h2>
@@ -243,7 +289,6 @@ let product = null;
 let shown = null;
 let previous = null;
 let connected = null;
-let downloading = false;
 // Versions of the open product on this computer and whether each one is complete.
 let saved = {};
 let showLabel = "";
@@ -280,6 +325,10 @@ const icons = {
   download: "M12 4v11M7 10l5 5 5-5M5 20h14",
   install: "M12 3v10M8 9l4 4 4-4M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5",
   folder: "M3 7a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z",
+  close: "M6 6l12 12M18 6L6 18",
+  done: "M5 12.5l4.5 4.5L19 7",
+  failed: "M12 5v9M12 18.5v.5",
+  waiting: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8v4l3 2",
   remove: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5",
 };
 
@@ -310,7 +359,7 @@ async function loadDevice() {
   $("refresh").disabled = true;
   connected = null;
   try {
-    const { device, demo, updates } = await api("device");
+    const { device, demo, updates } = await during("Looking for goggles", api("device"));
     connected = device && { ...device, updates };
     if (device) {
       const state = [demo && "Demo", device.activated === false && "Not activated"].filter(Boolean).join(" · ");
@@ -493,12 +542,14 @@ function confirmActivation(device, found, current) {
 
 async function followActivation(device, job, current) {
   while (job.state === "running") {
+    setTask("activation", { title: "Activating goggles", detail: job.step });
     if (current()) showActivation("Activating…", true, line(job.step), line("Keep the goggles connected."));
     await new Promise(resolve => setTimeout(resolve, 400));
     // Keep following after the dialog is closed, so the details stay right.
     try { job = await api("activation"); }
     catch (error) { job = { state: "failed", error: error.message }; }
   }
+  endTask("activation");
   if (job.state === "done") {
     if (current()) {
       const button = mainButton("Done", () => $("activation").close());
@@ -559,6 +610,8 @@ async function followUpdate(job) {
   const turn = ++updateTurn;
   if (job.state !== "running") refreshSaved();
   while (job.state === "running") {
+    const title = `${job.phase === "install" ? "Installing" : "Preparing"} ${job.version}`;
+    setTask("update", { title, detail: job.step, percent: job.percent });
     showUpdateProgress(job);
     await new Promise(resolve => setTimeout(resolve, 400));
     try { job = await api("update"); }
@@ -566,6 +619,7 @@ async function followUpdate(job) {
     if (turn !== updateTurn) return;
     if (job.state !== "running") refreshSaved();
   }
+  endTask("update");
   if (job.state === "confirm") {
     const cancel = updateButton("Cancel", "cancel");
     // A stray Enter must not install, also after the browser opened the dialog again.
@@ -622,7 +676,8 @@ async function loadFirmware(id, device) {
   $("firmware").replaceChildren(make("p", { className: "empty", textContent: "Loading firmware…" }));
   let content;
   try {
-    const [{ releases }, downloads] = await Promise.all([api(`firmware/${id}`), api(`firmware/${id}/downloads`)]);
+    const [{ releases }, downloads] = await during("Loading firmware list",
+      Promise.all([api(`firmware/${id}`), api(`firmware/${id}/downloads`)]));
     if (product !== id || shown?.serial !== device?.serial) return;
     saved = downloads.versions;
     showLabel = downloads.show;
@@ -635,7 +690,6 @@ async function loadFirmware(id, device) {
   // Another product may have been opened while this one was loading.
   if (product !== id || shown?.serial !== device?.serial) return;
   $("firmware").replaceChildren(content);
-  document.querySelectorAll("[data-download]").forEach(b => b.disabled = downloading);
   markInstalled();
 }
 
@@ -690,14 +744,13 @@ function fileButtons(id, release, details) {
     return button;
   };
   const post = path => api(`firmware/${id}/${path}/${version}`, "POST");
-  // These change the files, so they wait for a running download.
-  const change = (...values) => {
-    const button = add(...values);
-    button.dataset.download = "";
-    button.disabled = downloading;
-    return button;
-  };
-  const remove = change("remove", "Remove", "danger", async button => {
+  const queued = findActive(id, version);
+  if (queued) {
+    const button = add("download", queued.state === "waiting" ? "Waiting" : "Downloading", "get");
+    button.disabled = true;
+    return [button];
+  }
+  const remove = add("remove", "Remove", "danger", async button => {
     const ask = asking => {
       const text = asking ? "Confirm remove" : "Remove";
       button.classList.toggle("asking", asking);
@@ -710,14 +763,15 @@ function fileButtons(id, release, details) {
       return;
     }
     await post("remove");
-    showJob(await api("job"));
+    showDownloads((await api("downloads")).downloads);
     await refreshSaved();
   });
-  const download = async () => showJob(await post("download"));
-  if (!(version in saved)) return [change("download", "Download", "get", download)];
-  if (!saved[version]) return [change("download", "Continue download", "get", download), remove];
+  const download = async () => showDownloads((await post("download")).downloads);
+  const again = async () => showDownloads((await post("download-again")).downloads);
+  if (!(version in saved)) return [add("download", "Download", "get", download)];
+  if (!saved[version]) return [add("download", "Continue download", "get", download), remove];
   return [add("folder", showLabel, "show", () => post("show")),
-    change("refresh", "Re-download", "get", async () => showJob(await post("download-again"))), remove];
+    add("refresh", "Re-download", "get", again), remove];
 }
 
 async function refreshSaved() {
@@ -734,7 +788,8 @@ async function refreshSaved() {
 async function showChanges(id, button, target, from, to) {
   button.disabled = true;
   try {
-    const { modules } = await api(`firmware/${id}/changes/${from}/${to}`);
+    const comparing = api(`firmware/${id}/changes/${from}/${to}`);
+    const { modules } = await during(`Comparing ${from} and ${to}`, comparing);
     const rows = modules.map(m => make("tr", { className: m.state },
       ...[m.id, m.state, m.version, megabytes(m.size)].map(textContent => make("td", { textContent }))));
     const names = ["Module", "Change", "Version", "Size"].map(textContent => make("th", { textContent, scope: "col" }));
@@ -747,25 +802,136 @@ async function showChanges(id, button, target, from, to) {
   button.disabled = false;
 }
 
-function showJob(job) {
-  const ended = downloading && job.state !== "running";
-  const running = downloading = job.state === "running";
-  if (ended) refreshSaved();
-  document.querySelectorAll("[data-download]").forEach(b => b.disabled = running);
-  $("job").hidden = job.state === "idle";
-  if (running) {
-    const bar = make("progress", { max: job.total || 1, value: job.done });
-    bar.setAttribute("aria-label", `Downloading ${job.version}`);
-    const amount = job.total ? `${megabytes(job.done)} of ${megabytes(job.total)}` : "Starting";
-    $("job").replaceChildren(make("div", {}, `Downloading ${job.version} · ${amount}`), bar);
-    setTimeout(async () => {
-      try { showJob(await api("job")); } catch (error) { $("job").replaceChildren(problem(error)); }
-    }, 500);
-  } else if (job.state === "done") {
-    $("job").replaceChildren(make("div", { textContent: `${job.version} saved and verified in ${job.folder}` }));
-  } else if (job.state === "failed") {
-    $("job").replaceChildren(problem(new Error(`${job.version}: ${job.error}`)));
+/** Everything that runs, by key: title, detail, state, percent and cancel. */
+const tasks = new Map();
+let downloads = [];
+let polling = false;
+let tidyTimer = null;
+
+const downloadStates = { waiting: "Waiting", stopping: "Stopping", stopped: "Cancelled", done: "Saved and verified" };
+const downloadTitles = { running: "Downloading", stopping: "Downloading", done: "Downloaded" };
+const isActive = task => ["waiting", "running", "stopping"].includes(task.state);
+const findActive = (id, version) => downloads.find(d => d.product === id && d.version === version && isActive(d));
+
+function setTask(key, task) {
+  tasks.set(key, { state: "running", ...task });
+  renderTasks();
+}
+
+function endTask(key) {
+  tasks.delete(key);
+  renderTasks();
+}
+
+/** Shows a request as a task, but only once it takes noticeably long. */
+async function during(title, promise) {
+  const key = Symbol(title);
+  const timer = setTimeout(() => setTask(key, { title }), 300);
+  try { return await promise; }
+  finally { clearTimeout(timer); endTask(key); }
+}
+
+function showDownloads(list) {
+  const states = JSON.stringify(list.map(d => [d.id, d.state]));
+  const changed = states !== JSON.stringify(downloads.map(d => [d.id, d.state]));
+  for (const { id } of downloads) if (!list.some(d => d.id === id)) tasks.delete(id);
+  downloads = list;
+  for (const d of list) {
+    const amount = d.total ? `${megabytes(d.done)} of ${megabytes(d.total)}` : "Starting";
+    tasks.set(d.id, {
+      title: `${downloadTitles[d.state] ?? "Download"} ${d.version}`,
+      detail: [names[d.product] ?? d.product, d.error ?? downloadStates[d.state] ?? amount].join(" · "),
+      state: d.state,
+      percent: d.total ? Math.floor(d.done * 100 / d.total) : null,
+      cancel: ["waiting", "running"].includes(d.state) && (() => changeDownloads(`cancel/${d.id}`)),
+    });
   }
+  renderTasks();
+  if (changed) refreshSaved();
+  if (list.some(isActive)) pollDownloads();
+}
+
+async function pollDownloads() {
+  if (polling) return;
+  polling = true;
+  await new Promise(resolve => setTimeout(resolve, 500));
+  let list = downloads;
+  try { list = (await api("downloads")).downloads; } catch { /* Asked again below. */ }
+  polling = false;
+  showDownloads(list);
+}
+
+async function changeDownloads(path) {
+  try { showDownloads((await api(`downloads/${path}`, "POST")).downloads); } catch { /* The next reading tells. */ }
+}
+
+const taskRows = new Map();
+
+function taskRow() {
+  const row = {
+    mark: make("span", { className: "mark" }), title: make("b"), detail: make("small"),
+    bar: make("progress", { max: 100 }), cancel: make("button", { className: "quiet" }, icon("close")),
+  };
+  row.node = make("li", {}, row.mark, make("div", {}, row.title, row.detail, row.bar), row.cancel);
+  return row;
+}
+
+/** Changes the mark only if the state did, so the spinner turns evenly. */
+function setMark(mark, state) {
+  if (mark.dataset.state === state) return;
+  mark.dataset.state = state;
+  const drawn = { done: "done", failed: "failed", stopped: "close", waiting: "waiting" }[state];
+  mark.replaceChildren(drawn ? icon(drawn) : make("span", { className: "spinner" }));
+}
+
+/** Updates the rows in place, so a focused button keeps its focus. */
+function renderTasks() {
+  for (const [key, row] of taskRows) {
+    if (tasks.has(key)) continue;
+    row.node.remove();
+    taskRows.delete(key);
+  }
+  for (const [key, task] of tasks) {
+    if (!taskRows.has(key)) {
+      taskRows.set(key, taskRow());
+      $("task-list").append(taskRows.get(key).node);
+    }
+    const row = taskRows.get(key);
+    setMark(row.mark, task.state);
+    row.title.textContent = task.title;
+    row.detail.textContent = task.detail ?? "";
+    row.bar.hidden = task.state !== "running" || task.percent == null;
+    row.bar.value = task.percent ?? 0;
+    row.bar.setAttribute("aria-label", task.title);
+    row.cancel.hidden = !task.cancel;
+    row.cancel.setAttribute("aria-label", `Cancel: ${task.title}`);
+    row.cancel.onclick = task.cancel || null;
+  }
+  const all = [...tasks.values()];
+  const active = all.filter(isActive);
+  const failed = all.filter(task => task.state === "failed");
+  const main = active.find(task => task.state !== "waiting") ?? active[0] ?? failed[0] ?? all.at(-1);
+  $("tasks").hidden = !main;
+  $("clear-tasks").hidden = !downloads.some(d => !isActive(d));
+  if (!main) return showTasks(false);
+  setMark($("task-mark"), main.state);
+  const ending = { failed: " failed", stopped: " cancelled" }[main.state] ?? "";
+  $("task-title").textContent = main.title + ending;
+  $("task-percent").textContent = main.state === "running" && main.percent != null ? `${main.percent}%` : "";
+  $("task-count").textContent = active.length > 1 ? active.length : "";
+  // Failures stay until they were seen.
+  clearTimeout(tidyTimer);
+  if (!active.length && !failed.length) tidyTimer = setTimeout(tidyTasks, 6000);
+}
+
+function tidyTasks() {
+  if ($("task-panel").hidden) changeDownloads("clear");
+  else tidyTimer = setTimeout(tidyTasks, 6000);
+}
+
+function showTasks(open) {
+  $("task-panel").hidden = !open;
+  $("task-toggle").setAttribute("aria-expanded", open);
 }
 
 const accountNames = { app: "Signed in here", assistant: "From DJI Assistant 2" };
@@ -936,6 +1102,8 @@ $("clear-logs").onclick = async () => {
 };
 document.querySelectorAll("[data-icon]").forEach(button => button.prepend(icon(button.dataset.icon)));
 $("refresh").onclick = loadDevice;
+$("task-toggle").onclick = () => showTasks($("task-panel").hidden);
+$("clear-tasks").onclick = () => changeDownloads("clear");
 $("back").onclick = goBack;
 $("get-firmware").onclick = () => openProduct(product, null, shown);
 $("activation-close").onclick = () => $("activation").close();
@@ -948,13 +1116,17 @@ $("sign-in-close").onclick = () => $("sign-in").close();
 $("sign-in").onclose = () => $("sign-in").open || $("sign-in-form").replaceChildren();
 document.addEventListener("click", event => {
   if (!event.target.closest(".menu")) showMenu(false);
+  // A cancelled task may already have left the page.
+  if (event.target.isConnected && !event.target.closest("#tasks")) showTasks(false);
 });
 document.addEventListener("keydown", event => {
-  if (event.key === "Escape") showMenu(false);
+  if (event.key !== "Escape") return;
+  showMenu(false);
+  showTasks(false);
 });
 api("account").then(showAccount, () => showAccount({ source: null }));
 loadDevice();
-api("job").then(showJob, () => {});
+api("downloads").then(reply => showDownloads(reply.downloads), () => {});
 api("update").then(job => {
   if (job.state === "running" || job.state === "confirm") followUpdate(job);
 }, () => {});
