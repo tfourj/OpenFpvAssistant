@@ -13,7 +13,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-from . import log, signing
+from . import log, outgoing, signing
 from .activation import APP_VERSION, check_user_id
 
 HOST = "https://account-api.dji.com"
@@ -57,11 +57,6 @@ class CaptchaNeeded(LoginError):
     def __init__(self, site_key):
         super().__init__("DJI asks for a captcha, sign in from the app window")
         self.site_key = site_key
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args):
-        return None
 
 
 def read_login_key(service=None):
@@ -121,7 +116,7 @@ class Session:
         request = urllib.request.Request(self._host + path, body, headers, method="POST")
         try:
             # A redirect could send the password somewhere else.
-            with urllib.request.build_opener(_NoRedirect).open(request, timeout=TIMEOUT) as response:
+            with outgoing.open_request(request, TIMEOUT, redirects=False) as response:
                 raw = response.read(MAX_REPLY + 1)
         except urllib.error.HTTPError as e:
             e.close()

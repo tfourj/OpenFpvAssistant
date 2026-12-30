@@ -9,11 +9,10 @@ import shutil
 import struct
 import tempfile
 import urllib.error
-import urllib.request
 import xml.etree.ElementTree as ET
 import zlib
 
-from . import account, log, login, signing
+from . import account, log, login, outgoing, signing
 
 INSTALLER = (
     "https://terra-1-g.djicdn.com/851d20f7b9f64838a34cd02351370894/Software%20DA%202/"
@@ -175,7 +174,7 @@ def download(progress=lambda size: None):
         return data
 
     try:
-        with urllib.request.urlopen(INSTALLER, timeout=TIMEOUT) as response:
+        with outgoing.open_request(INSTALLER, TIMEOUT) as response:
             return save(read_installer(more))
     except urllib.error.HTTPError as e:
         e.close()

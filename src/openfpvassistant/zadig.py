@@ -10,9 +10,8 @@ import re
 import subprocess
 import tempfile
 import urllib.error
-import urllib.request
 
-from . import account, log, releases
+from . import account, log, outgoing, releases
 
 REPO = "pbatard/libwdi"
 DOWNLOADS = f"https://github.com/{REPO}/releases/download"
@@ -117,7 +116,7 @@ def _fetch(address, target):
     log.add("web", f"GET {address}")
     size = 0
     try:
-        with urllib.request.urlopen(address, timeout=TIMEOUT) as response:
+        with outgoing.open_request(address, TIMEOUT) as response:
             expected = response.headers.get("Content-Length")
             while data := response.read(256 * 1024):
                 size += len(data)

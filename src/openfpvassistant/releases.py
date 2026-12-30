@@ -6,7 +6,7 @@ import re
 import urllib.error
 import urllib.request
 
-from . import __version__, log
+from . import __version__, log, outgoing
 
 REPO = "tfourj/OpenFpvAssistant"
 API = "https://api.github.com"
@@ -55,7 +55,7 @@ def fetch(repo, timeout=TIMEOUT):
     log.add("web", f"GET {API}{path}")
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "OpenFpvAssistant"}
     try:
-        with urllib.request.urlopen(urllib.request.Request(API + path, headers=headers), timeout=timeout) as response:
+        with outgoing.open_request(urllib.request.Request(API + path, headers=headers), timeout) as response:
             raw = response.read(MAX_REPLY + 1)
     except urllib.error.HTTPError as e:
         e.close()
