@@ -1,3 +1,4 @@
+import json
 import re
 
 import pytest
@@ -29,3 +30,13 @@ def test_page_and_command_show_the_version(client, monkeypatch, capsys):
     with pytest.raises(SystemExit):
         cli.main(["--version"])
     assert capsys.readouterr().out.startswith(f"OpenFpvAssistant v{__version__}")
+
+
+def test_test_build_does_not_look_for_updates(client, monkeypatch, tmp_path):
+    settings = lambda: json.loads(client("/api/settings")[1])  # noqa: E731
+    assert not about.is_test() and settings()["updates"] is True and settings()["test"] is False
+    (tmp_path / "test-build.txt").touch()
+    monkeypatch.setattr(about, "TEST_FILE", str(tmp_path / "test-build.txt"))
+    assert about.label().endswith(" · test build")
+    assert settings()["updates"] is False and settings()["test"] is True
+    assert client.app._settings.get()["updates"] is True
