@@ -110,6 +110,7 @@
   .steps dl div { display: flex; justify-content: space-between; gap: 16px; }
   .steps button + button { margin-top: -8px; }
   .panel dl + button { margin-top: 20px; }
+  #details:not([hidden]) + .head { margin-top: 16px; }
   button.link { padding: 0; border: 0; background: none; color: var(--accent); font-size: 13px; }
   button.link:hover:not(:disabled) { background: none; text-decoration: underline; }
   #sign-in iframe {
@@ -233,6 +234,10 @@
       <button id="get-firmware" class="link end">Download firmware files</button>
     </div>
     <section id="details" class="panel"></section>
+    <div class="head">
+      <span id="checked" class="muted" role="status"></span>
+      <button id="check" class="end" data-icon="refresh">Check again</button>
+    </div>
     <section id="firmware" class="panel" aria-live="polite"></section>
   </div>
 </main>
@@ -681,23 +686,44 @@ async function showUpdatedGoggles() {
   markInstalled();
 }
 
-async function loadFirmware(id, device) {
-  $("firmware").replaceChildren(make("p", { className: "empty", textContent: "Loading firmware…" }));
+function describeCheck(seconds) {
+  const time = new Date(seconds * 1000);
+  const today = time.toDateString() === new Date().toDateString();
+  return "Checked " + time.toLocaleString([], { ...(!today && { dateStyle: "medium" }), timeStyle: "short" });
+}
+
+/** Lists the firmware. The list may be a few hours old, unless again is set. Then DJI is asked in any case. */
+async function loadFirmware(id, device, again = false) {
+  const left = () => product !== id || shown?.serial !== device?.serial;
+  $("check").disabled = true;
+  if (!again) {
+    $("checked").textContent = "";
+    $("firmware").replaceChildren(make("p", { className: "empty", textContent: "Loading firmware…" }));
+  }
   let content;
   try {
-    const [{ releases }, downloads] = await during("Loading firmware list",
-      Promise.all([api(`firmware/${id}`), api(`firmware/${id}/downloads`)]));
-    if (product !== id || shown?.serial !== device?.serial) return;
+    const list = again ? api(`firmware/${id}/check`, "POST") : api(`firmware/${id}`);
+    const [{ releases, checked }, downloads] = await during(again ? "Checking for firmware" : "Loading firmware list",
+      Promise.all([list, api(`firmware/${id}/downloads`)]));
+    if (again) knownReleases.clear();
+    if (left()) return;
+    $("checked").textContent = describeCheck(checked);
+    if (again && shown) showDetails(shown);
     saved = downloads.versions;
     showLabel = downloads.show;
     content = make("ul");
     releases.forEach((release, i) => content.append(releaseRow(id, release, releases[i + 1], i === 0, device)));
     if (!releases.length) content = make("p", { className: "empty", textContent: "No firmware listed" });
   } catch (error) {
-    content = problem(error);
+    if (left()) return;
+    // The list that is shown stays if only the new check failed.
+    if (again) $("checked").replaceChildren(problem(error));
+    else content = problem(error);
   }
   // Another product may have been opened while this one was loading.
-  if (product !== id || shown?.serial !== device?.serial) return;
+  if (left()) return;
+  $("check").disabled = false;
+  if (!content) return;
   $("firmware").replaceChildren(content);
   markInstalled();
 }
@@ -1114,6 +1140,7 @@ $("refresh").onclick = loadDevice;
 $("task-toggle").onclick = () => showTasks($("task-panel").hidden);
 $("clear-tasks").onclick = () => changeDownloads("clear");
 $("back").onclick = goBack;
+$("check").onclick = () => loadFirmware(product, shown, true);
 $("get-firmware").onclick = () => openProduct(product, null, shown);
 $("activation-close").onclick = () => $("activation").close();
 $("update-close").onclick = () => $("update").close();
