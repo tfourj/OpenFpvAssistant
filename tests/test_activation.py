@@ -7,19 +7,19 @@ from opendjiassistant import activation
 from opendjiassistant.activation import ActivationError
 
 NONCE = bytes(range(16))
-PUSH = b"\x33\0\0\0\0" + NONCE + b"\1\x04SN12" + b"\0" * 28
+PUSH = b"\x33\x33\0\0\0" + NONCE + b"\1\x04SN12" + b"\0" * 28
 
 
 def test_answers_with_the_traced_layout():
     request = activation.parse_request(PUSH)
     assert (request.nonce, request.serial) == (NONCE, b"SN12")
     message = activation.build_user_info(request, "12345", 0x01020304)
-    assert len(message) == 131
-    assert message[:34] == b"\x35\x04SN12" + b"\0" * 28
-    assert message[34:50] == NONCE
-    assert message[50:54] == b"\4\3\2\1"
-    assert message[54:82] == b"\0" * 28
-    assert message[82:] == b"\x0512345" + b"\0" * 43
+    assert len(message) == 135
+    assert message[:38] == b"\x35\x35\0\0\0\x04SN12" + b"\0" * 28
+    assert message[38:54] == NONCE
+    assert message[54:58] == b"\4\3\2\1"
+    assert message[58:86] == b"\0" * 28
+    assert message[86:] == b"\x0512345" + b"\0" * 43
 
 
 @pytest.mark.parametrize("payload", [b"", PUSH[:54], b"\x36" + PUSH[1:], PUSH[:22] + b"\x21" + PUSH[23:]])

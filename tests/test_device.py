@@ -89,5 +89,5 @@ def test_listen_command_hides_private_values(monkeypatch, capsys):
     monkeypatch.setattr(cli, "listen_connected", lambda s: Listener(SimulatedGoggles(False)).listen(0.05))
     assert cli.main(["listen"]) == 0
     out = capsys.readouterr().out
-    assert "action 0x33, activation request, nonce set, serial number matches" in out
-    assert "DEMO" not in out and bytes(range(16)).hex() not in out
+    assert "action 0x33, activation request, nonce empty, serial number matches" in out
+    assert "DEMO" not in out

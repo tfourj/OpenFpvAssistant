@@ -64,8 +64,8 @@ def check_user_id(user_id):
 def build_user_info(request, user_id, now):
     user = check_user_id(user_id).encode("ascii")
     # Assistant leaves the 28 bytes after the time unset, so they are zero here.
-    return struct.pack(
-        "<BB32s16sI28xB48s", USER_INFO, len(request.serial), request.serial, request.nonce, now, len(user), user,
+    return struct.pack("<BI", USER_INFO, USER_INFO) + struct.pack(
+        "<B32s16sI28xB48s", len(request.serial), request.serial, request.nonce, now, len(user), user,
     )
 
 

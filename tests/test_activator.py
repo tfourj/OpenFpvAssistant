@@ -48,7 +48,7 @@ def test_answers_pushes_that_want_a_reply():
     pretend = goggles()
     activator(pretend).activate("12345")
     replies = [p for p in pretend.received if p.is_reply]
-    assert [(p.sequence, p.payload) for p in replies] == [(1, b"\0"), (2, b"\0"), (3, b"\0")]
+    assert [(p.sequence, p.payload) for p in replies] == [(2, b"\0"), (3, b"\0")]
 
 
 def test_reads_packets_that_arrive_together():

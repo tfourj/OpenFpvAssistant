@@ -14,7 +14,9 @@ ANY = Address(0x1F)
 SYSTEM = Address(0x1C, 5)
 ACTIVATION = Address(0x1C, 4)
 PC = Address(0x0A, 1)
-NONCE = bytes(range(16))
+# Real goggles send their request to this address, want no reply and leave the nonce empty.
+PC_BROADCAST = Address(0x0A, 0)
+NONCE = b"\0" * 16
 BLOCK_MODULES = (4, 5)
 REFUSED = b"\xe0"
 
@@ -41,7 +43,8 @@ class SimulatedGoggles:
         self._blocks = {}
         self._written = set()
         if not activated:
-            self._push(b"\x33" + b"\0" * 4 + NONCE + b"\1" + bytes([len(serial)]) + serial.ljust(32, b"\0"))
+            request = b"\x33\x33\0\0\0" + NONCE + b"\1" + bytes([len(serial)]) + serial.ljust(32, b"\0")
+            self._push(request, PC_BROADCAST, 0)
 
     def write(self, data):
         for packet in self._decoder.feed(data):
@@ -59,9 +62,9 @@ class SimulatedGoggles:
             for push in pushes:
                 self._push(push)
 
-    def _push(self, payload):
+    def _push(self, payload, receiver=PC, flags=NEEDS_REPLY | 2):
         self._pushes += 1
-        self._replies.append(Packet(ACTIVATION, PC, self._pushes, NEEDS_REPLY | 2, 0, 0x32, payload).pack())
+        self._replies.append(Packet(ACTIVATION, receiver, self._pushes, flags, 0, 0x32, payload).pack())
 
     def _answer(self, packet):
         command = (packet.command_set, packet.command)
@@ -84,12 +87,12 @@ class SimulatedGoggles:
 
     def _accept_user(self, payload):
         serial = self.serial.ljust(32, b"\0")
-        head = bytes([activation.USER_INFO, len(self.serial)]) + serial + NONCE
-        if self.activated or len(payload) != 131 or payload[:50] != head or not payload[82]:
+        head = b"\x35\x35\0\0\0" + bytes([len(self.serial)]) + serial + NONCE
+        if self.activated or len(payload) != 135 or payload[:54] != head or not payload[86]:
             return REFUSED
         for module in BLOCK_MODULES:
-            start = bytes([activation.VERIFY_INFO]) + b"\0" * 5 + serial + bytes([module])
-            self._blocks[module] = (start + payload[34:54] + payload[82:131]).ljust(activation.BLOCK_SIZE, b"\0")
+            start = b"\x36\x36\0\0\0" + bytes([len(self.serial)]) + serial + bytes([module])
+            self._blocks[module] = (start + payload[38:58] + payload[86:135]).ljust(activation.BLOCK_SIZE, b"\0")
         return b"\0"
 
     def _accept_block(self, payload):

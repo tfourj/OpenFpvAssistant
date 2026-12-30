@@ -89,9 +89,10 @@ requests. Installing stays out until both are known, since a wrong step could le
 
 ## Activation
 
-From the code only, except the status reads. Nothing here has been sent to a device or to DJI. `activate --demo` runs
-steps 1 to 5 on pretend goggles, which follow these notes and so cannot prove them right. This is protocol 3, which
-Assistant uses for the Goggles 3 and N3. All messages are command `0x32`, and the first payload byte is the action.
+From the code only, except the status reads and the `0x33` request. Nothing here has been sent to a device or to DJI.
+`activate --demo` runs steps 1 to 5 on pretend goggles, which follow these notes and so cannot prove them right. This
+is protocol 3, which Assistant uses for the Goggles 3 and N3. All messages are command `0x32`, and the first payload
+byte is the action.
 
 1. The goggles push an activation request (`0x33`).
 2. Assistant answers with the account's user ID (`0x35`). Without a login it stays silent.
@@ -106,9 +107,9 @@ Request from the goggles, `0x33`:
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 1 | `0x33` |
-| 1 | 4 | Not read |
-| 5 | 16 | Nonce |
-| 21 | 1 | Unnamed, kept by Assistant |
+| 1 | 4 | `0x33` again |
+| 5 | 16 | Nonce, all zero on the N3 |
+| 21 | 1 | Unnamed, kept by Assistant, 1 on the N3 |
 | 22 | 1 | Serial number length |
 | 23 | 32 | Serial number |
 
@@ -117,13 +118,14 @@ Answer from Assistant, `0x35`:
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 1 | `0x35` |
-| 1 | 1 | Serial number length |
-| 2 | 32 | Serial number |
-| 34 | 16 | Nonce |
-| 50 | 4 | Unix time |
-| 54 | 28 | Never set by Assistant |
-| 82 | 1 | User ID length |
-| 83 | 48 | User ID |
+| 1 | 4 | `0x35` again |
+| 5 | 1 | Serial number length |
+| 6 | 32 | Serial number |
+| 38 | 16 | Nonce |
+| 54 | 4 | Unix time |
+| 58 | 28 | Never set by Assistant |
+| 86 | 1 | User ID length |
+| 87 | 48 | User ID |
 
 ### Server
 
@@ -186,12 +188,13 @@ Activation itself only sends the user ID, not the token.
 ### Checked on a Goggles N3
 
 A new N3 with module version 10.00.34.34, older than any version DJI lists, reports protocol 3 and not activated. Its
-status reply has the same layout. Module `0x1C` index 4 answers, the same one Assistant's N3 settings name.
+status reply has the same layout. It pushes the `0x33` request once a second on its own, to type `0x0A` index 0, and
+wants no reply. Module `0x1C` index 4 answers, the same one Assistant's N3 settings name.
 
 ### Unknown
 
 - What DJI's server checks, and which firmware it accepts
 - What the 28 unset bytes in `0x35` are for
 - Why `encryption` says AES
-- Whether the goggles need a reply to their two pushes
+- Whether the goggles need a reply to their `0x36` blocks
 - Whether an activation can be undone
