@@ -43,6 +43,18 @@ EOF
 sudo udevadm control --reload
 ```
 
+## USB driver on Windows
+
+The app needs the WinUSB driver that comes with Windows on one interface of the device, `MI_04` for the Goggles 3 and N3:
+
+1. Open **Device Manager** and choose **View > Devices by connection**.
+2. Find the entry of the device whose hardware ID in **Properties > Details** ends in `MI_04`.
+3. Choose **Update driver > Browse my computer > Let me pick from a list**.
+4. Choose **Universal Serial Bus devices**, then **WinUsb Device**, and confirm the warning.
+5. Reconnect the device.
+
+DJI Assistant 2 cannot use the device meanwhile. To go back, choose its old driver in the same place.
+
 ## What is sent to the device
 
 The app only sends the read requests in `src/openfpvassistant/device.py` to a real device, except for three commands.
