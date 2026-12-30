@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "openfpvassistant"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Open source alternative to DJI Assistant 2 for FPV goggles"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -17,6 +17,9 @@ package = ["pyinstaller>=6.11", "pillow>=11", "certifi"]
 
 [project.scripts]
 openfpvassistant = "openfpvassistant.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "openfpvassistant.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]

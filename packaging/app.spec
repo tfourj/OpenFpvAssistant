@@ -1,16 +1,25 @@
 # Run from the main folder: pyinstaller packaging/app.spec
 import os
+import re
+import subprocess
 import sys
 
 from PyInstaller.utils.hooks import collect_all
 
 NAME = "OpenFpvAssistant"
-VERSION = os.environ.get("VERSION", "0.1.0")
 root = os.path.dirname(SPECPATH)
+with open(os.path.join(root, "src", "openfpvassistant", "__init__.py")) as f:
+    VERSION = re.search('__version__ = "(.+)"', f.read())[1]
+# Shown in the app.
+commit = os.path.join(workpath, "commit.txt")
+os.makedirs(workpath, exist_ok=True)
+with open(commit, "w") as f:
+    subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], stdout=f, check=True)
 icon = os.path.join(root, "src", "openfpvassistant", "web", "icon.png")
 # libusb itself is a data file there.
 datas, binaries, hidden = collect_all("libusb_package")
 datas.append((os.path.join(root, "src", "openfpvassistant", "web"), "openfpvassistant/web"))
+datas.append((commit, "openfpvassistant"))
 
 analysis = Analysis(
     [os.path.join(SPECPATH, "app.py")], pathex=[os.path.join(root, "src")],
