@@ -12,7 +12,7 @@ from . import account, activation, connected, firmware, log, signing, simulator,
 from .activator import Activator, BlockReader
 from .device import NO_PACKAGE, DeviceError, listen_connected, read_connected, use_connected
 from .server import EXPECTED, App, make_server
-from .simulator import SimulatedGoggles, SimulatedServer
+from .simulator import SimulatedServer
 
 
 def run_app(args):
@@ -123,8 +123,8 @@ def run_activate(args):
     if not args.demo:
         run_real_activation(args)
         return
-    goggles = SimulatedGoggles(activated=False, board=b"zv300 gl Ver.A")
-    info = Activator(goggles, SimulatedServer()).activate("demo-user", print)
+    pretend = simulator.make_demo(args.demo)
+    info = Activator(pretend, SimulatedServer()).activate("demo-user", print)
     print(f"The pretend {info.product} is activated, nothing was sent to a device or to DJI")
 
 
@@ -173,13 +173,13 @@ def run_update(args):
     if not args.demo:
         run_real_update(args.version_folder)
         return
-    goggles = SimulatedGoggles()
-    goggles.restart_after = 2
+    pretend = simulator.make_demo(args.demo, activated=True)
+    pretend.restart_after = 2
     with tempfile.TemporaryDirectory() as folder:
-        simulator.write_version(folder)
+        simulator.write_version(folder, args.demo)
         package = update.load_package(folder)
-        update.Installer(goggles, reconnect=lambda: iter([goggles])).install(package, progress=update_progress())
-    print("The pretend goggles are updated, nothing was sent to a device or to DJI")
+        update.Installer(pretend, reconnect=lambda: iter([pretend])).install(package, progress=update_progress())
+    print(f"The pretend {package.product} is updated, nothing was sent to a device or to DJI")
 
 
 def describe_push(packet, serial):
@@ -247,6 +247,12 @@ def main(argv=None):
     parser.add_argument("--service", help=f"path to Assistant's macOS DJIService, or set {signing.SERVICE_VARIABLE}")
     commands = parser.add_subparsers(dest="command")
 
+    def add_demo(command, product, text):
+        """Add --demo, which can name the device to pretend."""
+        products = sorted(simulator.DEMO_MODULES)
+        help_text = f"{text}, {', '.join(products)} ({product} if left out)"
+        command.add_argument("--demo", nargs="?", const=product, choices=products, help=help_text)
+
     def add(name, action, text):
         command = commands.add_parser(name, help=text)
         command.set_defaults(action=action)
@@ -261,13 +267,13 @@ def main(argv=None):
     listen.add_argument("--seconds", type=int, default=30)
     activate = add("activate", run_activate, "activate a connected device after you confirm")
     choice = activate.add_mutually_exclusive_group()
-    choice.add_argument("--demo", action="store_true", help="use pretend goggles and a pretend server")
+    add_demo(choice, "zv300", "use a pretend device and a pretend server")
     choice.add_argument("--check", action="store_true", help="only check that the key and user ID can be read")
     choice.add_argument("--blocks", action="store_true", help="send a connected device your user ID, then stop")
     install = add("update", run_update, "install a downloaded version on a connected device after you confirm")
     source = install.add_mutually_exclusive_group(required=True)
     source.add_argument("version_folder", nargs="?", metavar="folder", help="folder of a downloaded version")
-    source.add_argument("--demo", action="store_true", help="install made-up firmware on pretend goggles")
+    add_demo(source, "zv902", "install made-up firmware on a pretend device")
     versions = add("list", run_list, "list firmware versions")
     changes = add("compare", run_compare, "show which modules differ between two versions")
     changes.add_argument("old", type=firmware.check_version)
@@ -281,7 +287,7 @@ def main(argv=None):
     app.add_argument("--port", type=int, default=0)
     app.add_argument("--browser", action="store_true", help="open in the browser instead of a window")
     app.add_argument("--no-browser", action="store_true", help="only print the link")
-    app.add_argument("--demo", action="store_true", help="show pretend goggles instead of a real device")
+    add_demo(app, "zv300", "show a pretend device instead of a real one")
 
     argv = list(sys.argv[1:] if argv is None else argv)
     args = parser.parse_args(argv)

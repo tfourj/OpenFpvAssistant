@@ -275,6 +275,23 @@ def test_demo_activation(client, monkeypatch):
     assert json.loads(client("/api/device")[1])["device"]["activated"] is True
 
 
+@pytest.mark.parametrize("product", ["zv902", "za530"])
+def test_demo_of_other_devices(client, monkeypatch, product):
+    monkeypatch.setattr(client.app, "_demo_device", server.App(client.app.folder, demo=product)._demo_device)
+    client("/api/account/sign-in", "POST", VALUES)
+    before = json.loads(client("/api/device")[1])
+    assert before["device"]["product"] == product and before["activates"] and before["updates"]
+    found = json.loads(client("/api/activation/check", "POST")[1])
+    assert found["product"] == product and found["tried"]
+    start(client, found["id"])
+    assert finish_activation(client) == {"state": "done"}
+    post(client, "start", product=product, version="01.00.1700", serial="DEMO0000000000")
+    post(client, "install", id=follow_update(client, "confirm", "failed")["id"])
+    assert follow_update(client, "done", "failed")["state"] == "done"
+    after = json.loads(client("/api/device")[1])["device"]
+    assert after["activated"] and after["release"] == "01.00.1700"
+
+
 @pytest.fixture
 def real(client, monkeypatch):
     """Not the demo, but with the part that reaches the goggles and DJI replaced."""
@@ -419,7 +436,7 @@ CHOSEN = {"product": "zv300", "version": "01.00.1500", "serial": "DEMO0000000000
 def test_demo_update(client, monkeypatch):
     monkeypatch.setattr(firmware, "download", None)
     monkeypatch.setattr(connected, "install", None)
-    goggles = client.app._demo_goggles
+    goggles = client.app._demo_device
     assert json.loads(client("/api/device")[1])["updates"] is True
     assert post(client, "start", **CHOSEN)[0] == 200
     waiting = follow_update(client, "confirm", "failed")
@@ -442,7 +459,7 @@ def test_update_is_cancelled_before_installing(client):
     assert (status, state["state"]) == (200, "running") and "id" not in state
     state = follow_update(client, "failed")
     assert "nothing was installed" in state["error"] and state["started"] is False
-    assert not client.app._demo_goggles.updated
+    assert not client.app._demo_device.updated
 
 
 @pytest.fixture

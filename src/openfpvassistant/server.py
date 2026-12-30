@@ -18,7 +18,7 @@ from . import account, activation, connected, firmware, known, log, login, signi
 from .activator import Activator, BlockReader
 from .cache import Cache
 from .device import MODULES, NO_PACKAGE, Device, DeviceError, use_connected
-from .simulator import SimulatedGoggles, SimulatedServer
+from .simulator import SimulatedServer
 from .transport import TransportError
 
 EXPECTED = (
@@ -43,7 +43,7 @@ class App:
     def __init__(self, folder, service=None, demo=False, cache_folder=None):
         self.folder = os.path.abspath(os.path.expanduser(folder))
         self.service = service
-        self.demo = demo
+        self.demo = bool(demo)
         self._cache = Cache(cache_folder)
         self._usb = threading.Lock()
         self._lock = threading.Lock()
@@ -56,15 +56,13 @@ class App:
         self._cancelled = False
         self._answered = threading.Event()
         self._demo_signed_in = False
-        self._demo_goggles = SimulatedGoggles(activated=False, board=b"zv300 gl Ver.A")
-        self._demo_goggles.version = 0x0A003B29
-        module = simulator.make_module("zv300_2805_v10.00.59.41_20260325.ar0.pro.fw.sig", b"demo")
-        self._demo_goggles.config = simulator.make_config("zv300", "01.00.0900", modules=module)
+        # demo can name the product to pretend.
+        self._demo_device = simulator.make_demo(demo if isinstance(demo, str) else "zv300")
 
     def device(self):
         with self._usb:
             if self.demo:
-                found = connected.read(Device(self._demo_goggles))
+                found = connected.read(Device(self._demo_device))
             else:
                 found = use_connected(Device, connected.read)
         info, release = found or (None, None)
@@ -335,7 +333,7 @@ class App:
             package = update.load_package(folder)
             with self._usb:
                 if self.demo:
-                    installer = update.Installer(self._demo_goggles, reconnect=lambda: iter([self._demo_goggles]))
+                    installer = update.Installer(self._demo_device, reconnect=lambda: iter([self._demo_device]))
                     installer.install(package, serial, progress, self._ask_to_install)
                 else:
                     connected.install(package, serial, progress, self._ask_to_install)
@@ -385,7 +383,7 @@ class App:
             if not self.demo:
                 found = connected.find(self.service, progress)
             elif self._demo_signed_in:
-                info, package = connected.check(BlockReader(self._demo_goggles), progress)
+                info, package = connected.check(BlockReader(self._demo_device), progress)
                 found = connected.Found(info, package, "app", "demo-user", b"")
             else:
                 raise account.AccountError("sign in first")
@@ -420,8 +418,8 @@ class App:
         try:
             with self._usb:
                 if self.demo:
-                    self._demo_goggles.ask()
-                    Activator(self._demo_goggles, SimulatedServer()).activate(found.user_id, progress)
+                    self._demo_device.ask()
+                    Activator(self._demo_device, SimulatedServer()).activate(found.user_id, progress)
                 else:
                     connected.activate(found, progress)
             result = {"state": "done"}

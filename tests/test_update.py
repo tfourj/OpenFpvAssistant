@@ -512,7 +512,13 @@ def test_command_stops_before_installing(connected_n3, tmp_path, monkeypatch, ca
 def test_update_command_on_pretend_goggles(capsys):
     assert main(["update", "--demo"]) == 0
     out = capsys.readouterr().out
-    assert "restart" in out and "pretend goggles are updated" in out
+    assert "restart" in out and "pretend zv902 is updated" in out
+
+
+@pytest.mark.parametrize("product", ["zv300", "za530"])
+def test_update_command_can_pretend_every_device(capsys, product):
+    assert main(["update", "--demo", product]) == 0
+    assert f"pretend {product} is updated" in capsys.readouterr().out
     with pytest.raises(SystemExit):
         main(["update"])
 

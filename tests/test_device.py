@@ -76,6 +76,14 @@ def test_reads_goggles_n3_that_are_not_activated():
     assert (info.product, info.firmware, info.activated) == ("zv300", "10.00.67.17", False)
 
 
+def test_reads_an_air_unit():
+    unit = simulator.make_demo("za530")
+    info = Device(unit).info()
+    assert (info.product, info.firmware, info.activated) == ("za530", "10.00.16.02", False)
+    asked = [(p.command, p.receiver) for p in unit.received]
+    assert asked == [(1, device.ANY), (1, device.AIR_UNIT.firmware), (0x32, simulator.AIR_UNIT_ACTIVATION)]
+
+
 def test_listens_without_answering():
     goggles = SimulatedGoggles(activated=False)
     info, pushed = Listener(goggles).listen(0.05)

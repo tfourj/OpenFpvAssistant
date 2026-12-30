@@ -436,6 +436,24 @@ def make_config(product, version, rollback=0, modules=""):
     return bytes(raw)
 
 
+DEMO_MODULES = {
+    "zv300": "zv300_2805_v10.00.59.41_20260325.ar0.pro.fw.sig",
+    "zv902": "zv902_2805_v10.00.67.17_20261019.ar0.pro.fw.sig",
+    "za530": "za530_0802_v10.00.16.02_20260325.ar0.pro.fw.sig",
+}
+
+
+def make_demo(product, activated=False):
+    """Return a pretend device with firmware installed."""
+    board = "za530 Ver.A" if product == "za530" else f"{product} gl Ver.A"
+    device = SimulatedGoggles(activated, board=board.encode())
+    name = DEMO_MODULES[product]
+    version = name.split("_")[2][1:]
+    device.version = int.from_bytes(bytes(int(part) for part in version.split(".")), "big")
+    device.config = make_config(product, "01.00.0900", modules=make_module(name, b"demo"))
+    return device
+
+
 def write_version(folder, product="zv902", rollback=0):
     """Write a made-up firmware version, laid out like a downloaded one."""
     files = AIR_UNIT_FILES if product == "za530" else {

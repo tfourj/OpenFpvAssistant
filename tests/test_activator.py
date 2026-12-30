@@ -207,6 +207,12 @@ def test_refused_block_does_not_restart():
     assert not pretend.told_to_restart
 
 
+@pytest.mark.parametrize("product", ["zv902", "za530"])
+def test_command_can_pretend_every_device(capsys, product):
+    assert cli.main(["activate", "--demo", product]) == 0
+    assert f"pretend {product} is activated" in capsys.readouterr().out
+
+
 def test_command(capsys):
     assert cli.main(["activate", "--demo"]) == 0
     assert "pretend zv300 is activated" in capsys.readouterr().out
