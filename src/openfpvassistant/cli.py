@@ -271,7 +271,7 @@ def main(argv=None):
     for command in (versions, changes, fetch):
         command.add_argument("--product", default="zv902", type=firmware.check_product)
     for command in (app, fetch):
-        command.add_argument("--folder", default="~/Downloads", help="where downloads go")
+        command.add_argument("--folder", default=account.firmware_folder(), help="where downloads go")
     app.add_argument("--port", type=int, default=0)
     app.add_argument("--browser", action="store_true", help="open in the browser instead of a window")
     app.add_argument("--no-browser", action="store_true", help="only print the link")

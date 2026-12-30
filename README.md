@@ -72,7 +72,7 @@ openfpvassistant activate                         # shows the goggles, then acti
 openfpvassistant activate --check                 # can the key and user ID be read, sends nothing
 openfpvassistant activate --blocks                # send connected goggles your user ID, then stop
 openfpvassistant activate --demo                  # activation on pretend goggles
-openfpvassistant update ~/Downloads/zv300-01.00.1500  # send a downloaded version, then install it once you confirm
+openfpvassistant update FOLDER                    # send the version in this folder, then install it once you confirm
 openfpvassistant update --demo                    # update on pretend goggles
 openfpvassistant list
 openfpvassistant compare 01.00.1600 01.00.1700
@@ -80,8 +80,8 @@ openfpvassistant download 01.00.1700
 ```
 
 Close DJI Assistant 2 before connecting a device, since only one app can use the USB interface. If the device answers
-nothing, the app resets its USB link once. Downloads go to `~/Downloads`, and a module is kept only when its size and
-MD5 match DJI's config.
+nothing, the app resets its USB link once. Downloads go to `firmware` in the folder listed below, or to another one with
+`--folder`. A module is kept only when its size and MD5 match DJI's config.
 
 Signing in sends the email and password once to DJI's account server. Only the user ID is saved. Without a sign in
 here, the app uses the account from DJI Assistant 2. With both, choose one from the account menu in the app window. If
