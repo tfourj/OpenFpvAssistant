@@ -12,8 +12,8 @@ trademarks of their owner and are used here only to say what the app works with.
 | List, compare and download firmware | Works |
 | Show product, firmware, serial number and activation status | Works |
 | Sign in to a DJI account | Works, with Google's captcha when DJI asks for it |
-| Activate a device | Works on a Goggles N3. Not tried on a Goggles 3 or O4 Air Unit, see [how it works](docs/protocol.md#activation) |
-| Install an update | Works on a Goggles N3, tried once from 01.00.0100 to 01.00.0900. Not tried on a Goggles 3 or O4 Air Unit, see [how it works](docs/protocol.md#update) |
+| Activate a device | Works on a Goggles N3. Not tried on a Goggles 3, O4 Air Unit or O4 Air Unit Pro, see [how it works](docs/protocol.md#activation) |
+| Install an update | Works on a Goggles N3, tried once from 01.00.0100 to 01.00.0900. Not tried on a Goggles 3, O4 Air Unit or O4 Air Unit Pro, see [how it works](docs/protocol.md#update) |
 
 ## Compatibility
 
@@ -24,6 +24,7 @@ trademarks of their owner and are used here only to say what the app works with.
 | DJI Goggles 3 | ✅ | ✅ | ❓ | ❓ |
 | DJI Goggles N3 | ✅ | ✅ | ✅ | ✅ |
 | DJI O4 Air Unit | ❓ | ✅ | ❓ | ❓ |
+| DJI O4 Air Unit Pro | ❓ | ✅ | ❓ | ❓ |
 | Other DJI devices | ❓ | ❓ | ❌ | ❌ |
 
 | System | State |
@@ -35,7 +36,7 @@ The app only sends the read requests in `device.py` to a real device, except for
 sends the device your DJI user ID once, shows what it answers and stops. `activate` also sends the serial number,
 firmware version and your user ID to DJI and writes DJI's reply to the device, after you type `activate`. An O4 Air Unit
 is then restarted. **Start Activation** in the app window does the same. `update` sends a downloaded version to a
-Goggles 3, Goggles N3 or O4 Air Unit after you type `send` and installs it only after you type `install`. **Download &
+Goggles 3, Goggles N3, O4 Air Unit or O4 Air Unit Pro after you type `send` and installs it only after you type `install`. **Download &
 Install** in the app window does the same and downloads the version first if needed. A failed installation can leave the device unusable.
 
 ## Install
@@ -82,7 +83,7 @@ openfpvassistant compare 01.00.1600 01.00.1700
 openfpvassistant download 01.00.1700
 ```
 
-`--demo` can name the device to pretend: `zv300`, `zv902` or `za530`.
+`--demo` can name the device to pretend: `zv300`, `zv902`, `za530` or `za5305`.
 
 Close DJI Assistant 2 before connecting a device, since only one app can use the USB interface. If the device answers
 nothing, the app resets its USB link once. Downloads go to `firmware` in the folder listed below, or to another one with

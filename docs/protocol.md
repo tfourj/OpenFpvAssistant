@@ -195,14 +195,18 @@ it outside update mode, which does not matter for updates, since the N3 does not
 
 Assistant uses the same update method for the Goggles 3 and N3. The device checks DJI's signatures itself.
 
-`update` accepts a Goggles 3, a Goggles N3, an O4 Air Unit or a pretend device. The pretend ones follow these notes and
+`update` accepts a Goggles 3, a Goggles N3, both O4 Air Units or a pretend device. The pretend ones follow these notes and
 so cannot prove them right. The goggles' side was read from a Goggles 3. What an N3 did is in the text above. The
 layout of `0x0C` is not known, so it is not sent.
 
 ### O4 Air Unit
 
-Not tried yet. The product is `za530`, and its only module is `0802`, which is also the updater, `0x08`:2. Assistant
-updates it with the same code as the goggles. What an Air Unit answers to `0x83` is not known, so this app follows the
+Not tried yet. The O4 Air Unit is `za530` and the O4 Air Unit Pro is `za5305`. DJI names the Pro nowhere next to its
+ID, but the versions and dates in its list are those of the Pro in DJI's release notes. Each has its own firmware, and
+Assistant treats both the same, so all of this is meant for both.
+
+Their only module is `0802`, which is also the updater, `0x08`:2. Assistant updates them with the same code as the
+goggles. What an Air Unit answers to `0x83` is not known, so this app follows the
 flags in its reply: packets if it offers them, otherwise slow packets.
 
 For slow packets, Assistant always packs the signed config and the module into one plain tar, config first:
@@ -218,7 +222,7 @@ Assistant waits for the reply to each block. It has the newest block that arrive
 after that one. `0xF0` means that a block did not follow the newest one. Other codes end the update.
 
 If an Air Unit refuses mode 4 or offers neither way, this app uses the steps of [E3T Flasher](https://e3tfw.aquamc.cc/),
-a web page that updates these devices. The module is then sent alone, without the config. A low battery or a busy
+a web page that updates these devices. It does not mention the Pro. The module is then sent alone, without the config. A low battery or a busy
 device does not lead here:
 
 | Step | Command | Payload |
@@ -269,15 +273,15 @@ checks the one for the country it is used in. This app does not know the country
 |---|---|
 | Goggles 3 and N3 | 0 in all versions |
 | O4 Air Unit | 0 up to 01.00.0300, 1 from 01.00.0400 |
+| O4 Air Unit Pro | 0 up to 01.00.0300, 1 from 01.00.0400, 2 from 01.00.0600 |
 
 ## Activation
 
 Steps 1 to 5 activated a Goggles N3 with DJI's server on 2026-12-30, with `00.00.0000` as the release. The N3 sent one
 block, and the signed one was 160 bytes. Step 6 and the refusals are from the code only.
 `activate --demo` runs them on a pretend device, which follows these notes and so cannot prove them right. This is
-protocol 3, which Assistant uses for the Goggles 3, the N3 and the O4 Air Unit. It was not tried on a Goggles 3 or an
-Air Unit yet. All messages are command `0x32`, and the first payload
-byte is the action.
+protocol 3, which Assistant uses for the Goggles 3, the N3 and both O4 Air Units. It was not tried on a Goggles 3 or an
+Air Unit yet. All messages are command `0x32`, and the first payload byte is the action.
 
 1. The goggles push an activation request (`0x33`).
 2. Assistant answers with the account's user ID (`0x35`). Without a login it stays silent.
@@ -291,7 +295,7 @@ byte is the action.
    activated without a restart.
 
 This app does not set the country code. Assistant gets the country from DJI's location lookup, and the code picks the
-radio rules, so a wrong one could change what the radio may do. Goggles get it with `0x63`. The Air Unit gets it with
+radio rules, so a wrong one could change what the radio may do. Goggles get it with `0x63`. Air Units get it with
 command `0x30` of command set 7, sent to `0x09`:0.
 
 | Product | Asked module | Product type | Sub type | Device name |
@@ -299,6 +303,7 @@ command `0x30` of command set 7, sent to `0x09`:0.
 | Goggles N3, `zv300` | `0x1C`:4 | 135 | 156 | `zv300_gl` |
 | Goggles 3, `zv902` | `0x1C`:4 | 153 | 156 | `zv902_gl` |
 | O4 Air Unit, `za530` | `0x08`:4 | 140 | 136 | `za530` |
+| O4 Air Unit Pro, `za5305` | `0x08`:4 | 141 | 136 | `za5305` |
 
 Request from the goggles, `0x33`:
 
@@ -464,6 +469,7 @@ name.
 ## Compared with Assistant
 
 Assistant's side is from its code. No step was tried on an O4 Air Unit, and on a Goggles 3 only the reading was.
+The O4 column also counts for the Pro.
 
 | Step | Goggles 3 | O4 Air Unit |
 |---|---|---|
