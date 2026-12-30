@@ -82,7 +82,8 @@ A new N3 did not answer it. Assistant then uses 00.00.0000, also in the activati
 Installed config request, to the updater: `01`, the start (4 bytes) and the size (4 bytes). A Goggles 3 sends at most 256
 bytes at once. The reply has the size at 1, the bytes left after it at 5 and the data at 9. `0xCF` means there is none.
 The config is the signed one of the installed version, with its anti-rollback level. This is from the code of the
-Goggles 3 updater and was not tried yet.
+Goggles 3 updater. [TinkerGlass](https://github.com/tinkerglass-org/tinkerglass) sends the same request to a Goggles 3
+and N3 to read their release. This app has not tried it on a real device yet.
 
 Activation protocol request: `00` in mode 2. The reply's second byte is the protocol, 3 on the Goggles 3.
 
