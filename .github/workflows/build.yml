@@ -63,9 +63,9 @@ jobs:
         if: runner.os != 'Windows'
         run: python -m pytest -q
 
-      - name: Test the driver check
+      - name: Test the Windows drivers
         if: runner.os == 'Windows'
-        run: python -m pytest -q tests/test_windriver.py
+        run: python -m pytest -q tests/test_windriver.py tests/test_usb0.py
 
       - name: Build
         run: pyinstaller --noconfirm packaging/app.spec

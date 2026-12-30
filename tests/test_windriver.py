@@ -5,7 +5,7 @@ import sys
 import pytest
 import usb.core
 
-from openfpvassistant import log, server, transport, windriver
+from openfpvassistant import log, server, transport, usb0, windriver
 
 DEVICE = "VID_2CA3&PID_0020"
 
@@ -38,7 +38,8 @@ def test_reads_the_connected_interfaces(registry):
 
 
 @pytest.mark.parametrize("driver, state", [
-    (None, "missing"), ("libusb0", "missing"), ("libusb0_device", "missing"), ("WinUSB", "ready"), ("WINUSB", "ready"), ("libusbK", "ready"),
+    (None, "missing"), ("usbser", "missing"), ("libusb0", "ready"), ("libusb0_device", "ready"), ("WINUSB", "ready"),
+    ("libusbK", "ready"),
 ])
 def test_status(registry, driver, state):
     registry["MI_04"] = driver
@@ -50,9 +51,17 @@ def test_settings_page_gets_the_status(client, registry, monkeypatch):
     ports = [{"name": "usb:4:10", "kind": "usb", "product": 0x0020}]
     monkeypatch.setattr(server, "list_connected", lambda: ports)
     ask = lambda: json.loads(client("/api/device/access")[1])  # noqa: E731
-    assert ask() == {"system": "windows", "state": "missing", "interface": 4, "driver": None}
+    missing = {"system": "windows", "state": "missing", "chosen": "auto", "interface": 4, "driver": None}
+    assert ask() == missing
+    registry["MI_04"] = "libusb0"
+    assert ask() == {"system": "windows", "state": "ready", "chosen": "auto", "kind": "dji"}
+    assert json.loads(client("/api/settings/driver/winusb", "POST")[1]) == missing | {
+        "chosen": "winusb", "driver": "libusb0",
+    }
+    assert json.loads(client("/api/settings")[1])["driver"] == "winusb"
+    assert client("/api/settings/driver/other", "POST")[0] == 404
     ports.clear()
-    assert ask() == {"system": "windows", "state": "unknown"}
+    assert ask() == {"system": "windows", "state": "unknown", "chosen": "winusb"}
 
 
 def test_says_when_the_driver_is_missing(registry):
@@ -67,6 +76,33 @@ def test_says_when_the_driver_is_missing(registry):
     with pytest.raises(transport.TransportError, match="no driver"):
         transport.BulkTransport(NoDriver())
     assert log.entries(0)[-1]["text"] == "drivers of the interfaces: 0: usbrndis6, 4: none"
+
+
+@pytest.mark.parametrize("driver, chosen, used", [
+    ("libusb0", "auto", "dji"), ("WinUSB", "auto", "winusb"), (None, "auto", "winusb"),
+    ("libusb0", "winusb", "winusb"), ("WinUSB", "dji", "dji"),
+])
+def test_opens_with_the_picked_driver(registry, monkeypatch, driver, chosen, used):
+    class Pretend:
+        def __init__(self, *args):
+            pass
+
+    registry["MI_04"] = driver
+    port = transport.Port("usb", "usb:4:10", 0x0020, None)
+    monkeypatch.setattr(transport, "_find_bulk", lambda: [port])
+    monkeypatch.setattr(transport, "BulkTransport", type("WinUsb", (Pretend,), {"used": "winusb"}))
+    monkeypatch.setattr(usb0, "Usb0Transport", type("Dji", (Pretend,), {"used": "dji"}))
+    windriver.choose(chosen)
+    opened = port.open()
+    assert opened.used == used and opened.name == "usb:4:10"
+
+
+def test_does_not_guess_between_two_devices(registry, monkeypatch):
+    registry["MI_04"] = "libusb0"
+    ports = [transport.Port("usb", f"usb:4:{number}", 0x0020, None) for number in (10, 11)]
+    monkeypatch.setattr(transport, "_find_bulk", lambda: ports)
+    with pytest.raises(transport.TransportError, match="two devices"):
+        ports[0].open()
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="asks Windows itself")

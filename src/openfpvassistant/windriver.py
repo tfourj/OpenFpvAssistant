@@ -4,8 +4,18 @@ import re
 import sys
 
 ENUM = r"SYSTEM\CurrentControlSet\Enum"
-# DJI Assistant 2 brings libusb0, which libusb cannot open without another library.
-USABLE = {"winusb", "libusbk"}
+WINUSB, DJI = "winusb", "dji"
+AUTO = "auto"
+# libusb opens the first two, usb0.py the ones that DJI Assistant 2 brings.
+KINDS = {"winusb": WINUSB, "libusbk": WINUSB, "libusb0": DJI, "libusb0_device": DJI}
+
+_chosen = AUTO
+
+
+def choose(name):
+    """Set which driver to use: winusb, dji, or auto for the one the device has."""
+    global _chosen
+    _chosen = name
 
 
 def is_needed():
@@ -57,12 +67,20 @@ def describe(found):
     return ", ".join(f"{number}: {found[number] or 'none'}" for number in sorted(found)) or "none found"
 
 
+def pick(vendor, product, interface):
+    """Return the driver to use for a device: winusb or dji."""
+    if _chosen != AUTO:
+        return _chosen
+    return KINDS.get((drivers(vendor, product).get(interface) or "").lower(), WINUSB)
+
+
 def status(vendor, interfaces):
     """Return the state for connected devices, given as {product: interface}: ready, missing or unknown."""
-    if not interfaces:
-        return {"state": "unknown"}
+    result = {"state": "unknown", "chosen": _chosen}
     for product, interface in interfaces.items():
         driver = drivers(vendor, product).get(interface)
-        if (driver or "").lower() not in USABLE:
-            return {"state": "missing", "interface": interface, "driver": driver}
-    return {"state": "ready"}
+        kind = KINDS.get((driver or "").lower())
+        if kind is None or _chosen not in (AUTO, kind):
+            return result | {"state": "missing", "interface": interface, "driver": driver}
+        result |= {"state": "ready", "kind": kind}
+    return result

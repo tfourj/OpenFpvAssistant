@@ -37,6 +37,10 @@ ENDPOINTS = {
 }
 
 
+def find_endpoints(product):
+    return ENDPOINTS.get(product, DEFAULT_ENDPOINTS)
+
+
 @dataclass(frozen=True)
 class Port:
     kind: str
@@ -45,10 +49,26 @@ class Port:
     handle: object
 
     def open(self):
-        transport = BulkTransport(self.handle) if self.kind == "usb" else SerialTransport(self.name)
+        if self.kind == "serial":
+            transport = SerialTransport(self.name)
+        elif windriver.is_needed() and self._windows_driver() == windriver.DJI:
+            transport = self._open_usb0()
+        else:
+            transport = BulkTransport(self.handle)
         # A reset can change the name, so the open connection tells the current one.
         transport.name = self.name
         return transport
+
+    def _windows_driver(self):
+        return windriver.pick(VENDOR, self.product, find_endpoints(self.product).interface)
+
+    def _open_usb0(self):
+        from .usb0 import Usb0Transport
+
+        # That driver does not tell which of them it opened.
+        if sum(port.product == self.product for port in _find_bulk()) > 1:
+            raise TransportError("two devices of the same kind are connected, disconnect one of them")
+        return Usb0Transport(self.product, find_endpoints(self.product))
 
 
 class StuckError(TransportError):
@@ -99,7 +119,7 @@ def usb_access(ports):
     """Return what Settings shows about opening the listed ports, or None where nothing is needed."""
     if windriver.is_needed():
         products = {port["product"] for port in ports if port["kind"] == "usb"}
-        interfaces = {product: ENDPOINTS.get(product, DEFAULT_ENDPOINTS).interface for product in products}
+        interfaces = {product: find_endpoints(product).interface for product in products}
         return {"system": "windows"} | windriver.status(VENDOR, interfaces)
     access = udev.status([port["name"] for port in ports])
     return access and {"system": "linux"} | access
@@ -142,7 +162,7 @@ class BulkTransport:
 
         self._usb = usb
         self._device = device
-        self._endpoints = ENDPOINTS.get(device.idProduct, DEFAULT_ENDPOINTS)
+        self._endpoints = find_endpoints(device.idProduct)
         if not _answers(device):
             raise StuckError(NOT_RESPONDING)
         try:

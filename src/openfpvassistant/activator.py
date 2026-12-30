@@ -10,6 +10,7 @@ from .device import MODULES, PC, Device, DeviceError
 from .duml import IS_REPLY, MAX_LENGTH, NEEDS_REPLY, OVERHEAD, Address, Packet
 from .simulator import SimulatedGoggles, SimulatedServer
 from .transport import BulkTransport, SerialTransport, TransportError
+from .usb0 import Usb0Transport
 
 COMMAND = (0x00, 0x32, NEEDS_REPLY | 2)
 # Assistant restarts these after an activation, with an empty request to this module.
@@ -91,7 +92,7 @@ class Activator(BlockReader):
         if type(transport) is SimulatedGoggles:
             allowed = type(server) is SimulatedServer or type(server) is ActivationServer and not server.is_dji
         else:
-            real = type(transport) in (BulkTransport, SerialTransport)
+            real = type(transport) in (BulkTransport, SerialTransport, Usb0Transport)
             allowed = real and type(server) is ActivationServer and server.is_dji
         if not allowed:
             raise TypeError("real devices need DJI's server and pretend ones a pretend one")
