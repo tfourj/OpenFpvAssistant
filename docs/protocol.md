@@ -1,7 +1,8 @@
 # Protocol
 
 Traced from the code of DJI Assistant 2 (Consumer Drones Series) 2.1.43.0 for macOS: `DJIService` and
-`libDJIGlsService.dylib`. Nothing here has been checked against real goggles yet.
+`libDJIGlsService.dylib`. The USB interface, packets, version and activation status were checked on a Goggles 3 with
+01.00.1600 on 2026-12-30. The rest is from the code only.
 
 ## USB
 
@@ -14,7 +15,7 @@ DJI's vendor ID is `0x2CA3`. Assistant uses a USB serial port or a bulk interfac
 | `0x1023` | 1 | `0x83` | `0x02` |
 | Others | 4 | `0x85` | `0x04` |
 
-The product ID of the Goggles 3 is not known yet. The app opens an interface only when it has both endpoints.
+The Goggles 3 are `0x0020`, so they use the last row. The app opens an interface only when it has both endpoints.
 
 ## Packets
 
@@ -34,6 +35,16 @@ The product ID of the Goggles 3 is not known yet. The app opens an interface onl
 
 Numbers are little endian. The computer is type `0x0A`, index 1. Assistant sends its first request to type `0x1F` and
 talks to whichever module answers.
+
+On the Goggles 3 that reply has the board name but no version. These modules know more:
+
+| Type | Index | Answers |
+|---|---|---|
+| `0x1C` | 3 | Version of module `2803` |
+| `0x1C` | 4 | Activation, protocol 3 |
+| `0x1C` | 5 | Version of module `2805` |
+
+Other modules refuse activation requests with result `0xE0`.
 
 Modes 3 and 15 mask bytes 9 and up with an XOR key. Mode 2, used for activation, leaves them as they are.
 
@@ -60,7 +71,9 @@ All in command set 0. Replies start with a result byte, 0 means success.
 Version reply: board name at 2 (16 bytes), loader version at 18, firmware version at 22, flags at 26. The firmware
 version is that of module `2805`, not of the whole package.
 
-Activation status request: `31 31 00 00 00` in mode 2. Reply: bit 0 of byte 1 is set when activated, the serial
+Activation protocol request: `00` in mode 2. The reply's second byte is the protocol, 3 on the Goggles 3.
+
+Activation status request for protocol 3: `31 31 00 00 00` in mode 2. Reply: bit 0 of byte 1 is set when activated, the serial
 number's length is at 19 and the serial number at 20.
 
 ## Update
