@@ -1,3 +1,4 @@
+import collections
 import contextlib
 import hashlib
 import io
@@ -25,15 +26,24 @@ def config(version="01.00.1600", file="zv902_2805.sig", data=MODULE, content="aa
     return bytes(header) + payload
 
 
+class Reply(io.BytesIO):
+    def __init__(self, data, start=0, size=None):
+        super().__init__(data)
+        self.status = 206 if start else 200
+        self.headers = {"Content-Range": f"bytes {start}-{size - 1}/{size}"} if start else {}
+
+
 @pytest.fixture
 def server(monkeypatch):
+    monkeypatch.setattr(firmware, "RETRY_WAITS", (0, 0))
     replies = {firmware.CONFIG_PATH: config(), firmware.MODULE_PATH: MODULE}
     requests = []
 
     @contextlib.contextmanager
     def fake_open(path, query, headers=None):
         requests.append((path, dict(query)))
-        yield io.BytesIO(replies[path])
+        reply = replies[path]
+        yield reply(headers) if callable(reply) else Reply(reply)
 
     monkeypatch.setattr(firmware, "_open", fake_open)
     return replies, requests
@@ -108,12 +118,130 @@ def test_remove_does_not_follow_links(server, tmp_path):
     assert len(list(folder.iterdir())) == 2
 
 
-@pytest.mark.parametrize("data", [MODULE[:-1], MODULE + b"x", MODULE[:-1] + b"x", b'{"code": 1}'])
+@pytest.mark.parametrize("data", [MODULE + b"x", MODULE[:-1] + b"x", b'{"code": 1}'])
 def test_drops_bad_modules(server, tmp_path, data):
     server[0][firmware.MODULE_PATH] = data
     with pytest.raises(FirmwareError):
         firmware.download("zv902", "01.00.1600", "KEY", str(tmp_path))
     assert [p.name for p in tmp_path.iterdir()] == ["zv902.cfg.sig"]
+
+
+def drop_after(size, data=MODULE, ranges=True):
+    """A server that loses the connection after so many bytes. Returns its answer and the ranges it was asked for."""
+    asked = []
+
+    def answer(headers):
+        start = int((headers or {}).get("Range", "bytes=0-")[6:-1])
+        asked.append(start)
+        if not ranges:
+            start = 0
+        return Reply(data[start:start + size], start, len(data))
+
+    return answer, asked
+
+
+def download(tmp_path, **options):
+    seen = []
+    firmware.download("zv902", "01.00.1600", "KEY", str(tmp_path), lambda *p: seen.append(p), **options)
+    assert seen[-1] == (len(MODULE), len(MODULE))
+    return seen
+
+
+def test_goes_on_after_a_lost_connection(server, tmp_path):
+    server[0][firmware.MODULE_PATH], asked = drop_after(200)
+    download(tmp_path)
+    assert asked == [0, 200, 400, 600]
+    assert (tmp_path / "zv902_2805.sig").read_bytes() == MODULE
+
+
+def test_goes_on_the_next_time(server, tmp_path):
+    part = tmp_path / "zv902_2805.sig.part"
+
+    def refuse(headers):
+        raise firmware.ConnectionLost("gone")
+
+    part.write_bytes(MODULE[:100])
+    server[0][firmware.MODULE_PATH] = refuse
+    with pytest.raises(FirmwareError, match="gone"):
+        download(tmp_path)
+    assert part.read_bytes() == MODULE[:100]
+    server[0][firmware.MODULE_PATH], asked = drop_after(1000)
+    assert download(tmp_path)[0] == (100, len(MODULE))
+    assert asked == [100] and not part.exists()
+
+
+def test_a_whole_part_is_only_checked(server, tmp_path):
+    (tmp_path / "zv902_2805.sig.part").write_bytes(MODULE)
+    server[0][firmware.MODULE_PATH], asked = drop_after(1000)
+    download(tmp_path)
+    assert asked == [] and (tmp_path / "zv902_2805.sig").read_bytes() == MODULE
+
+
+@pytest.mark.parametrize("part", [b"IM*H" + b"other" * 10, MODULE + b"x"])
+def test_starts_over_after_a_damaged_part(server, tmp_path, part):
+    (tmp_path / "zv902_2805.sig.part").write_bytes(part)
+    server[0][firmware.MODULE_PATH], asked = drop_after(1000)
+    download(tmp_path)
+    assert asked[-1] == 0 and (tmp_path / "zv902_2805.sig").read_bytes() == MODULE
+
+
+def test_starts_over_without_ranges(server, tmp_path):
+    (tmp_path / "zv902_2805.sig.part").write_bytes(MODULE[:100])
+    server[0][firmware.MODULE_PATH], asked = drop_after(1000, ranges=False)
+    seen = download(tmp_path)
+    assert asked == [100] and (0, len(MODULE)) in seen
+    assert (tmp_path / "zv902_2805.sig").read_bytes() == MODULE
+
+
+def test_an_error_message_does_not_cost_the_part(server, tmp_path):
+    part = tmp_path / "zv902_2805.sig.part"
+    part.write_bytes(MODULE[:100])
+    server[0][firmware.MODULE_PATH] = b'{"code": 1}'
+    with pytest.raises(FirmwareError, match="did not send"):
+        download(tmp_path)
+    assert part.read_bytes() == MODULE[:100]
+
+
+def test_no_part_stays_next_to_a_whole_file(server, tmp_path):
+    download(tmp_path)
+    server[0][firmware.MODULE_PATH] = MODULE[:-1]
+    with pytest.raises(FirmwareError, match="incomplete"):
+        download(tmp_path, again=True)
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["zv902.cfg.sig", "zv902_2805.sig"]
+
+
+def test_cancel_while_waiting_for_the_connection(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(firmware, "RETRY_WAITS", (60,))
+    server[0][firmware.MODULE_PATH] = MODULE[:100]
+    calls = []
+
+    def progress(done, total):
+        calls.append(done)
+        if calls.count(100) > 1:
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        firmware.download("zv902", "01.00.1600", "KEY", str(tmp_path), progress)
+    assert (tmp_path / "zv902_2805.sig.part").read_bytes() == MODULE[:100]
+
+
+def test_space_is_shared(server, tmp_path, monkeypatch):
+    usage = collections.namedtuple("usage", "free")
+    monkeypatch.setattr(firmware.shutil, "disk_usage", lambda folder: usage(len(MODULE) + 10))
+    errors = []
+
+    def progress(done, total):
+        # The first call comes before anything has arrived.
+        if not errors:
+            errors.append(None)
+            with pytest.raises(FirmwareError, match="besides the other downloads") as error:
+                firmware.download("zv902", "01.00.1600", "KEY", str(tmp_path / "second"))
+            errors.append(error)
+
+    firmware.download("zv902", "01.00.1600", "KEY", str(tmp_path / "first"), progress)
+    assert len(errors) == 2
+    firmware.download("zv902", "01.00.1600", "KEY", str(tmp_path / "second"))
+    assert not firmware._claims
 
 
 @pytest.mark.parametrize("file", ["../evil.sig", "/tmp/evil.sig", "a/b.sig", ".sig", "evil.sh"])
