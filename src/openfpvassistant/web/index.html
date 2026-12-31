@@ -164,6 +164,13 @@
   }
   .pill.level { background: var(--edge); color: var(--text); }
   .pill.level.raised { background: var(--danger); color: #2b0707; }
+  .pill.level { position: relative; cursor: help; }
+  .tip {
+    display: none; position: absolute; left: 0; top: calc(100% + 6px); z-index: 1; width: 260px; padding: 8px 12px;
+    background: var(--button); border: 1px solid var(--edge); border-radius: 7px; color: var(--text);
+    font-size: 13px; font-weight: 400;
+  }
+  .pill:is(:hover, :focus-visible) > .tip { display: block; }
   .pills { display: flex; gap: 6px; }
   .pills:empty { display: none; }
   .notes { margin: 6px 0 0; white-space: pre-line; color: var(--muted); max-width: 65ch; }
@@ -989,11 +996,14 @@ function checkRollback(version) {
   return { level, blocked: false, text: "" };
 }
 
+const rollbackHelp = "Anti-rollback level. Once a version is installed, the device refuses versions with a lower"
+  + " level, so you cannot go back to them.";
+
 /** Red for every level above 0, since the device refuses lower ones once such a version is installed. */
 const rollbackPill = ({ level }) => make("span", {
   className: level > 0 ? "pill level raised" : "pill level",
-  textContent: `Rollback: ${level}`, title: "Anti-rollback level",
-});
+  textContent: `Rollback: ${level}`, tabIndex: 0,
+}, make("span", { className: "tip", role: "tooltip", textContent: rollbackHelp }));
 
 function releaseRow(id, release, latest, device) {
   const details = make("div");
