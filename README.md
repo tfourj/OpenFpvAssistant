@@ -19,6 +19,9 @@ for FPV goggles and air units. It does not replace the older FPV Series app.
 > **Not affiliated with DJI.** This project is not made, endorsed or supported by DJI. DJI and its product names are
 > trademarks of their owner and are used here only to say what the app works with.
 >
+> **No DJI code included.** This app ships without any proprietary DJI code, keys or firmware. You download those from
+> DJI yourself or use your own copy of DJI Assistant 2.
+>
 > **AI Disclosure.** Most of the code and reverse engineering in this repo was done with the use of AI.
 
 ## Features
