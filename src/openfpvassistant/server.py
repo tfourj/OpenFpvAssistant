@@ -91,10 +91,10 @@ class App:
                 if self._port and self._port not in [port["name"] for port in list_connected()]:
                     self._port = None
                 found = use_connected(Device, lambda device: (device.port, connected.read(device)), self._port)
-        port, (info, release) = found or (None, (None, None))
+        port, (info, release, rollback) = found or (None, (None, None, None))
         updates = bool(info and info.serial) and (self.demo or info.product in update.REAL_PRODUCTS)
         tried = self.demo or bool(info and info.product in update.TRIED_PRODUCTS)
-        device = asdict(info) | {"release": release} if info else None
+        device = asdict(info) | {"release": release, "rollback": rollback} if info else None
         activates = bool(info and info.product in activation.PRODUCT_TYPES)
         return {
             "device": device, "port": port, "demo": self.demo, "updates": updates, "tried": tried,
@@ -262,16 +262,6 @@ class App:
         values = [asdict(r) | {"listed": None if error else r.version in listed} for r in merged]
         return {"releases": values, "checked": checked, "error": error}
 
-    def changes(self, product, old, new):
-        value = signing.read_signing_value(self.service)
-        before = self._cache.config(product, old, value)
-        after = self._cache.config(product, new, value)
-        modules = []
-        for name, state in firmware.compare(before, after):
-            module = after.modules.get(name) or before.modules[name]
-            modules.append({"id": name, "state": state, "version": module.version, "size": module.size})
-        return {"modules": modules}
-
     def installed(self, product, version):
         """Say which release the device's firmware module belongs to."""
         firmware.check_version(version)
@@ -296,9 +286,10 @@ class App:
         return {"before": before, "after": after, "exact": exact}
 
     def downloads(self, product):
-        """Return the downloaded versions and whether each one is complete."""
+        """Return the downloaded versions, whether each one is complete, and their anti-rollback levels."""
         show = FILE_MANAGERS.get(sys.platform, OTHER_FILE_MANAGER)[1]
-        return {"versions": firmware.find_downloads(self.folder, product), "show": show}
+        versions = firmware.find_downloads(self.folder, product)
+        return {"versions": versions, "levels": firmware.read_levels(self.folder, product, versions), "show": show}
 
     def show_download(self, product, version):
         folder = firmware.version_folder(self.folder, product, version)
@@ -752,7 +743,6 @@ def make_server(app, port=0):
                 r"/api/firmware/([a-z0-9_-]+)": app.releases,
                 r"/api/firmware/([a-z0-9_-]+)/downloads": app.downloads,
                 r"/api/firmware/([a-z0-9_-]+)/installed/([0-9.]+)": app.installed,
-                r"/api/firmware/([a-z0-9_-]+)/changes/([0-9.]+)/([0-9.]+)": app.changes,
             })
 
         def do_POST(self):

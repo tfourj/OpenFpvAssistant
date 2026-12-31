@@ -19,15 +19,16 @@ class Found:
 
 
 def read(device):
-    """Return the info of a device and its installed release, None if it does not tell."""
+    """Return the info of a device, its installed release and anti-rollback level, None if it does not tell."""
     info = device.info()
     config = device.installed(info.product) if info.product in MODULES else None
     if config is None or config.product != info.product:
-        return info, None
+        return info, None, None
     address = MODULES[info.product].firmware
     module = config.modules.get(f"{address.kind:02d}{address.index:02d}")
     # An update without a config, as on an Air Unit, may leave the old one behind.
-    return info, config.version if module and module.version == info.firmware else None
+    release = config.version if module and module.version == info.firmware else None
+    return info, release, config.rollback
 
 
 def check(device, progress=lambda text: None):

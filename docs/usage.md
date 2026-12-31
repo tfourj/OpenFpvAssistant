@@ -101,8 +101,12 @@ page then lists all DJI devices on USB. The chosen one is used until it is disco
 ## Version list
 
 The app window keeps DJI's version list for 6 hours, and the configs it has read, in `cache` in the [app's
-folder](#logs). **Check again** asks DJI for them anew. Versions that DJI removed from its list are shown too, but
+folder](#logs). **Recheck firmware** asks DJI for them anew. Versions that DJI removed from its list are shown too, but
 cannot be downloaded.
+
+Downloaded versions also show their [anti-rollback level](protocol.md#anti-rollback), such as **Rollback: 1**. A
+level above 0 is red. With a device connected, the app compares it with the installed one. Versions the device would
+refuse cannot be installed, and the app asks before it installs one that raises the level.
 
 ## Firmware from another computer
 

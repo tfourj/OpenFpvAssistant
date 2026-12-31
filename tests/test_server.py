@@ -17,6 +17,7 @@ def test_page_and_device(client):
     status, body = client("/api/device")
     assert status == 200 and json.loads(body)["device"]["product"] == "zv300"
     assert json.loads(body)["device"]["release"] == "01.00.0900"
+    assert json.loads(body)["device"]["rollback"] == 0
 
 
 @pytest.mark.parametrize("headers", [{"X-Token": ""}, {"X-Token": "wrong"}, {"Host": "evil.example"}])
@@ -78,6 +79,15 @@ def test_saved_firmware_is_shown_and_removed(client, monkeypatch):
     job["state"] = "done"
     assert json.loads(client("/api/firmware/zv300/remove/01.00.1500", "POST")[1])["versions"] == {}
     assert not os.path.exists(folder) and client.app.queue() == {"downloads": []}
+
+
+def test_levels_of_saved_firmware(client):
+    for version, level in (("01.00.1000", 0), ("01.00.1500", 2), ("01.00.1600", 1)):
+        simulator.write_version(save_version(client, version), "zv300", rollback=level, version=version)
+    with open(os.path.join(client.app.folder, "zv300-01.00.1600", "zv300.cfg.sig"), "wb") as f:
+        f.write(b"damaged")
+    reply = json.loads(client("/api/firmware/zv300/downloads")[1])
+    assert reply["levels"] == {"01.00.1000": 0, "01.00.1500": 2} and reply["versions"]["01.00.1600"] is False
 
 
 def test_saved_firmware_needs_the_token_and_post(client):
@@ -617,7 +627,7 @@ def test_chosen_device_is_used_until_it_is_gone(client, monkeypatch):
         asked.append(name)
         if name == "broken":
             raise DeviceError("no answer")
-        return name or "usb:1:7", (DeviceInfo("Board", "zv300", None, None, "SERIAL", True), None)
+        return name or "usb:1:7", (DeviceInfo("Board", "zv300", None, None, "SERIAL", True), None, None)
 
     def find(service, progress, port):
         asked.append(port)
