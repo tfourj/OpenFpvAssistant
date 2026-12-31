@@ -262,16 +262,6 @@ class App:
         values = [asdict(r) | {"listed": None if error else r.version in listed} for r in merged]
         return {"releases": values, "checked": checked, "error": error}
 
-    def changes(self, product, old, new):
-        value = signing.read_signing_value(self.service)
-        before = self._cache.config(product, old, value)
-        after = self._cache.config(product, new, value)
-        modules = []
-        for name, state in firmware.compare(before, after):
-            module = after.modules.get(name) or before.modules[name]
-            modules.append({"id": name, "state": state, "version": module.version, "size": module.size})
-        return {"modules": modules}
-
     def installed(self, product, version):
         """Say which release the device's firmware module belongs to."""
         firmware.check_version(version)
@@ -753,7 +743,6 @@ def make_server(app, port=0):
                 r"/api/firmware/([a-z0-9_-]+)": app.releases,
                 r"/api/firmware/([a-z0-9_-]+)/downloads": app.downloads,
                 r"/api/firmware/([a-z0-9_-]+)/installed/([0-9.]+)": app.installed,
-                r"/api/firmware/([a-z0-9_-]+)/changes/([0-9.]+)/([0-9.]+)": app.changes,
             })
 
         def do_POST(self):
