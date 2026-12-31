@@ -31,6 +31,10 @@ Close DJI Assistant 2 before connecting a device, since only one app can use the
 nothing, the app resets its USB link once. Downloads go to `firmware` in the [app's folder](#logs), or to another one
 with `--folder`. A module is kept only when its size and MD5 match DJI's config.
 
+A download that is cancelled or loses its connection goes on where it stopped. After a lost connection, the app tries
+again on its own a few times. The app window downloads two versions at once. Choose one to four under **Downloads** in
+**Settings**.
+
 ## USB access on Linux
 
 Linux only lets you open the device without root once a udev rule allows it. The app asks once a device is
