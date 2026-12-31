@@ -265,12 +265,13 @@
     <div class="head">
       <button id="back" aria-label="Back" data-icon="back"></button>
       <h1 id="name" class="name"></h1>
-      <button id="get-firmware" class="link end">Download firmware files</button>
+      <button id="refresh-device" class="end" data-icon="refresh">Refresh</button>
     </div>
     <section id="details" class="panel"></section>
     <div class="head">
       <span id="checked" class="muted" role="status"></span>
-      <button id="check" class="end" data-icon="refresh">Check again</button>
+      <button id="get-firmware" class="link end">Download firmware files</button>
+      <button id="check" class="end" data-icon="refresh">Recheck firmware</button>
     </div>
     <section id="firmware" class="panel" aria-live="polite"></section>
   </div>
@@ -490,7 +491,7 @@ const showIdle = () =>
   $("devices").replaceChildren(make("p", { className: "empty", textContent: "No device connected" }));
 
 async function readDevice(reading) {
-  $("refresh").disabled = true;
+  $("refresh").disabled = $("refresh-device").disabled = true;
   let missed = false;
   try {
     if (!connected) showSearching(ports ? "Connecting…" : "Looking for devices…");
@@ -514,7 +515,7 @@ async function readDevice(reading) {
   ports = portKey(await readPorts()) ?? ports;
   // It was plugged in while the search ended.
   if (missed && ports) attempts ||= 1;
-  $("refresh").disabled = false;
+  $("refresh").disabled = $("refresh-device").disabled = false;
   if (connected) $("access").close();
   else if (ports) askAccess().catch(() => {});
   return connected;
@@ -618,7 +619,7 @@ function openProduct(id, device = null, from = null) {
   $("home").hidden = $("settings").hidden = true;
   $("product").hidden = false;
   $("name").textContent = names[id] ?? id;
-  $("details").hidden = $("get-firmware").hidden = !device;
+  $("details").hidden = $("get-firmware").hidden = $("refresh-device").hidden = !device;
   if (device) showDetails(device);
   $("back").focus();
   loadFirmware(id, device);
@@ -905,6 +906,16 @@ async function showUpdatedGoggles() {
   const fresh = await loadDevice();
   if (!before || shown !== before) return;
   if (fresh?.serial !== before.serial) return closeProduct();
+  showDetails(shown = fresh);
+  markInstalled();
+}
+
+/** Reads the device of the open page again. The page closes if the device is gone. */
+async function refreshShown() {
+  const before = shown;
+  const fresh = await loadDevice();
+  if (!before || shown !== before) return;
+  if (fresh?.serial !== before.serial) return leaveDevice();
   showDetails(shown = fresh);
   markInstalled();
 }
@@ -1899,6 +1910,7 @@ document.querySelectorAll("[data-icon]").forEach(button => button.prepend(icon(b
 $("refresh").onclick = loadDevice;
 $("task-toggle").onclick = () => showTasks($("task-panel").hidden);
 $("clear-tasks").onclick = () => changeDownloads("clear");
+$("refresh-device").onclick = refreshShown;
 $("back").onclick = goBack;
 $("check").onclick = () => loadFirmware(product, shown, true);
 $("get-firmware").onclick = () => openProduct(product, null, shown);
