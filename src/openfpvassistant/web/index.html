@@ -1365,7 +1365,6 @@ function signInForm(then) {
     form.querySelector(".error")?.remove();
     button.disabled = true;
     const values = { account: name.value, password: password.value };
-    password.value = "";
     try {
       let reply = await api("account/sign-in", "POST", values);
       while (reply.captcha) {
@@ -1380,7 +1379,7 @@ function signInForm(then) {
       $("sign-in").close();
       then?.();
     }
-    catch (error) { form.hidden = false; form.append(problem(error)); password.focus(); }
+    catch (error) { form.hidden = false; form.append(problem(error)); password.select(); }
     button.disabled = false;
   };
   return form;
