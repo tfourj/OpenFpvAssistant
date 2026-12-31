@@ -61,7 +61,8 @@ def test_storage(client, tmp_path):
     app = client.app
     app._cache = Cache(str(tmp_path / "cache"))
     log.save_to(account.log_file())
-    put(os.path.join(app.folder, "zv300-01.00.1500", "a.sig"), 1000)
+    put(os.path.join(app.folder, "zv300-01.00.1500", "a.sig"), 400)
+    put(os.path.join(app.folder, "zv300", "zv300-01.00.1600", "a.sig"), 600)
     put(os.path.join(app.folder, "zv300-01.00.1500", "mine.txt"), 5000)
     put(os.path.join(app.folder, "other", "b.sig"), 5000)
     put(str(tmp_path / "cache" / "zv300" / "list.json"), 200)
@@ -69,7 +70,7 @@ def test_storage(client, tmp_path):
     put(assistant.saved_service(), 30)
     put(f"{account.log_file()}.old", 400)
     storage = ask(client, "storage")
-    assert (storage["firmware"], storage["versions"], storage["assistant"], storage["cache"]) == (1000, 1, 30, 200)
+    assert (storage["firmware"], storage["versions"], storage["assistant"], storage["cache"]) == (1000, 2, 30, 200)
     assert storage["logs"] >= 400 and storage["free"] > 0
 
     assert ask(client, "storage/clear/cache", "POST")["cache"] == 0

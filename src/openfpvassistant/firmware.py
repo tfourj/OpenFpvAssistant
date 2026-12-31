@@ -394,7 +394,12 @@ def _claim_space(folder, needed):
 
 
 def version_folder(parent, product, version):
-    return os.path.join(parent, f"{check_product(product)}-{check_version(version)}")
+    """Return where the files of a version are, or where they will be saved."""
+    name = f"{check_product(product)}-{check_version(version)}"
+    folder = os.path.join(parent, product, name)
+    # Older versions of the app saved the versions of all products next to each other.
+    old = os.path.join(parent, name)
+    return old if not _firmware_files(folder) and _firmware_files(old) else folder
 
 
 def is_complete(folder, product, version):
@@ -420,16 +425,22 @@ def is_verified(folder, product, version):
         return False
 
 
+def _folders(parent):
+    try:
+        return os.listdir(parent)
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+
+
 def find_downloads(parent, product):
     """Return the downloaded versions of a product and whether each one is complete."""
-    found = {}
     prefix = f"{check_product(product)}-"
-    with contextlib.suppress(FileNotFoundError):
-        for name in os.listdir(parent):
-            folder, version = os.path.join(parent, name), name.removeprefix(prefix)
-            if name.startswith(prefix) and VERSION.fullmatch(version) and _firmware_files(folder):
-                found[version] = is_complete(folder, product, version)
-    return found
+    names = {*_folders(parent), *_folders(os.path.join(parent, product))}
+    versions = {name.removeprefix(prefix) for name in names if name.startswith(prefix)}
+    folders = {version: version_folder(parent, product, version) for version in versions if VERSION.fullmatch(version)}
+    return {
+        version: is_complete(folder, product, version) for version, folder in folders.items() if _firmware_files(folder)
+    }
 
 
 def read_levels(parent, product, versions):
@@ -447,12 +458,17 @@ def read_levels(parent, product, versions):
 def find_files(parent):
     """Return the paths of all downloaded files, for each folder of a version."""
     found = {}
-    with contextlib.suppress(FileNotFoundError, NotADirectoryError):
-        for name in os.listdir(parent):
-            version = name.rpartition("-")[2]
-            if VERSION.fullmatch(version) and (paths := _firmware_files(os.path.join(parent, name))):
-                found[name] = paths
-    return found
+    for name in _folders(parent):
+        folder = os.path.join(parent, name)
+        if VERSION.fullmatch(name.rpartition("-")[2]):
+            found[folder] = _firmware_files(folder)
+        else:
+            for version in _folders(folder):
+                product, _, number = version.rpartition("-")
+                if product == name and VERSION.fullmatch(number):
+                    path = os.path.join(folder, version)
+                    found[path] = _firmware_files(path)
+    return {folder: paths for folder, paths in found.items() if paths}
 
 
 def _firmware_files(folder):
@@ -466,8 +482,12 @@ def remove(folder):
     """Delete a downloaded version. Anything else in its folder stays."""
     for path in _firmware_files(folder):
         os.remove(path)
+    # Only empty folders can be removed this way. The one of the product goes with its last version.
     with contextlib.suppress(OSError):
         os.rmdir(folder)
+        parent, name = os.path.split(folder)
+        if name.startswith(f"{os.path.basename(parent)}-"):
+            os.rmdir(parent)
 
 
 def import_version(parent, files, read, products, claim):

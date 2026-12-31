@@ -109,6 +109,40 @@ def test_finds_and_removes_downloads(server, tmp_path):
     assert firmware.find_downloads(str(tmp_path), "zv902") == {}
 
 
+def test_versions_are_saved_by_product(server, tmp_path):
+    folder = firmware.version_folder(str(tmp_path), "zv902", "01.00.1600")
+    assert folder == str(tmp_path / "zv902" / "zv902-01.00.1600")
+    old = tmp_path / "zv902-01.00.1600"
+    # An old folder without firmware does not count.
+    old.mkdir()
+    firmware.download("zv902", "01.00.1600", "KEY", folder)
+    other = tmp_path / "zv902" / "zv902-01.00.1500"
+    other.mkdir()
+    (other / "zv902_2805.sig.part").write_bytes(b"IM*H")
+    assert firmware.find_downloads(str(tmp_path), "zv902") == {"01.00.1600": True, "01.00.1500": False}
+    assert firmware.find_downloads(str(tmp_path), "zv300") == {}
+    assert set(firmware.find_files(str(tmp_path))) == {folder, str(other)}
+    firmware.remove(folder)
+    assert other.exists()
+    firmware.remove(str(other))
+    assert [path.name for path in tmp_path.iterdir()] == [old.name]
+
+
+def test_versions_in_old_folders_stay_there(server, tmp_path):
+    old = tmp_path / "zv902-01.00.1600"
+    firmware.download("zv902", "01.00.1600", "KEY", str(old))
+    assert firmware.version_folder(str(tmp_path), "zv902", "01.00.1600") == str(old)
+    # Others of the same product are saved in its folder.
+    new = firmware.version_folder(str(tmp_path), "zv902", "01.00.1700")
+    assert new == str(tmp_path / "zv902" / "zv902-01.00.1700")
+    server[0][firmware.CONFIG_PATH] = config("01.00.1700")
+    firmware.download("zv902", "01.00.1700", "KEY", new)
+    assert firmware.find_downloads(str(tmp_path), "zv902") == {"01.00.1600": True, "01.00.1700": True}
+    assert set(firmware.find_files(str(tmp_path))) == {str(old), new}
+    firmware.remove(str(old))
+    assert firmware.version_folder(str(tmp_path), "zv902", "01.00.1600") == new.replace("1700", "1600")
+
+
 def test_remove_does_not_follow_links(server, tmp_path):
     folder = tmp_path / "elsewhere"
     firmware.download("zv902", "01.00.1600", "KEY", str(folder))
@@ -281,10 +315,10 @@ def test_import(tmp_path):
     # Browsers may rename a config when it is saved twice.
     files[0] = ("zv902 (1).cfg.sig", files[0][1])
     assert import_files(tmp_path, files) == ("zv902", "01.00.1600")
-    folder = tmp_path / "zv902-01.00.1600"
+    folder = tmp_path / "zv902" / "zv902-01.00.1600"
     assert sorted(path.name for path in folder.iterdir()) == ["zv902.cfg.sig", "zv902_2805.sig"]
     assert firmware.is_verified(str(folder), "zv902", "01.00.1600")
-    assert list(tmp_path.iterdir()) == [folder]
+    assert list(tmp_path.iterdir()) == [folder.parent]
 
 
 @pytest.mark.parametrize("change, message", [

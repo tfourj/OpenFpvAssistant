@@ -56,7 +56,7 @@ def follow_downloads(client):
 
 
 def save_version(client, version="01.00.1500"):
-    folder = os.path.join(client.app.folder, f"zv300-{version}")
+    folder = firmware.version_folder(client.app.folder, "zv300", version)
     os.makedirs(folder)
     simulator.write_version(folder, "zv300", version=version)
     return folder
@@ -84,7 +84,7 @@ def test_saved_firmware_is_shown_and_removed(client, monkeypatch):
 def test_levels_of_saved_firmware(client):
     for version, level in (("01.00.1000", 0), ("01.00.1500", 2), ("01.00.1600", 1)):
         simulator.write_version(save_version(client, version), "zv300", rollback=level, version=version)
-    with open(os.path.join(client.app.folder, "zv300-01.00.1600", "zv300.cfg.sig"), "wb") as f:
+    with open(os.path.join(client.app.folder, "zv300", "zv300-01.00.1600", "zv300.cfg.sig"), "wb") as f:
         f.write(b"damaged")
     reply = json.loads(client("/api/firmware/zv300/downloads")[1])
     assert reply["levels"] == {"01.00.1000": 0, "01.00.1500": 2} and reply["versions"]["01.00.1600"] is False

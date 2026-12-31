@@ -421,7 +421,7 @@ class App:
             if self._updating() or self._find_active(product, version):
                 raise firmware.FirmwareError("wait for the running download or update first")
             firmware.remove(folder)
-            self._queue = [job for job in self._queue if job["folder"] != folder]
+            self._forget(product, version)
         return self.downloads(product)
 
     def import_firmware(self, files, read):
@@ -452,6 +452,9 @@ class App:
             if job["state"] in ACTIVE and (product is None or (job["product"], job["version"]) == (product, version))
         ]
 
+    def _forget(self, product, version):
+        self._queue = [job for job in self._queue if (job["product"], job["version"]) != (product, version)]
+
     def start_download(self, product, version, again=False):
         """Add a version to the queue. The settings tell how many are downloaded at once."""
         folder = firmware.version_folder(self.folder, product, version)
@@ -460,7 +463,7 @@ class App:
                 raise firmware.FirmwareError("wait for the running update first")
             if self._find_active(product, version):
                 raise firmware.FirmwareError(f"{version} is already in the queue")
-            self._queue = [job for job in self._queue if job["folder"] != folder]
+            self._forget(product, version)
             self._queue.append({
                 "id": secrets.token_urlsafe(8), "product": product, "version": version, "folder": folder,
                 "again": again, "state": "waiting", "done": 0, "total": 0,

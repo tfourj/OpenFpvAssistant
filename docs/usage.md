@@ -29,7 +29,9 @@ openfpvassistant download 01.00.1700
 
 Close DJI Assistant 2 before connecting a device, since only one app can use the USB interface. If the device answers
 nothing, the app resets its USB link once. Downloads go to `firmware` in the [app's folder](#logs), or to another one
-with `--folder`. A module is kept only when its size and MD5 match DJI's config.
+with `--folder`. Each product has its own folder there, such as
+`zv300/zv300-01.00.1500`. Versions that were saved before without the `zv300` folder are still found and stay where they
+are. A module is kept only when its size and MD5 match DJI's config.
 
 A download that is cancelled or loses its connection goes on where it stopped. After a lost connection, the app tries
 again on its own a few times. The app window downloads two versions at once. Choose one to four under **Downloads** in
