@@ -1,3 +1,4 @@
+import http.client
 import json
 import os
 import threading
@@ -110,7 +111,12 @@ def test_import(client, tmp_path):
 
 def test_refused_imports(client, tmp_path):
     files = read_version(tmp_path)
-    assert send_files(client, files, **{"X-Token": "wrong"})[0] == 403
+    try:
+        assert send_files(client, files, **{"X-Token": "wrong"})[0] == 403
+    except (http.client.HTTPException, ConnectionError):
+        # The server may close the connection first, as it does not read these files.
+        pass
+    assert not list(tmp_path.glob("zv300*")) and not list(tmp_path.glob("import-*"))
     for listed in ("", "5", "[[1, 2]]", '[["a.cfg.sig", -1]]', '[["a.cfg.sig"]]'):
         assert send_files(client, files, **{"X-Files": listed})[0] == 502
     client.app._install = {"state": "running"}

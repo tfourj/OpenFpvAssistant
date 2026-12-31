@@ -792,8 +792,8 @@ async function followActivation(device, job, current) {
   }
 }
 
-const updateWarning = "A failed installation can leave the device unusable, and going back to the old version may not"
-  + " be possible.";
+const updateWarning = "If the installation fails, the device should still start its old version. Once it is done, going"
+  + " back may not be possible. Update at your own risk.";
 let updateLocked = false;
 let updateTurn = 0;
 

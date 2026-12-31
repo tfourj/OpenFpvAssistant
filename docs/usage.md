@@ -72,8 +72,8 @@ The app only sends the read requests in `src/openfpvassistant/device.py` to a re
 serial number, firmware version and your user ID to DJI and writes DJI's reply to the device, after you type `activate`.
 An O4 Air Unit is then restarted. **Start Activation** in the app window does the same. `update` sends a downloaded
 version to a Goggles 3, Goggles N3, O4 Air Unit or O4 Air Unit Pro after you type `send` and installs it only after you
-type `install`. **Download & Install** in the app window does the same and downloads the version first if needed. A
-failed installation can leave the device unusable.
+type `install`. **Download & Install** in the app window does the same and downloads the version first if needed. If
+an installation fails, the device should still start its old version, as updates go to a second slot.
 
 ## Files from DJI Assistant 2
 
