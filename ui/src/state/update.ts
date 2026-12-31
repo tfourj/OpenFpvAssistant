@@ -12,14 +12,19 @@ type Step =
   | { kind: "done" }
   | { kind: "failed"; title: string; text: string };
 
-export const update = createStore({ open: false, step: { kind: "done" } as Step });
+export const update = createStore({
+  open: false,
+  step: { kind: "done" } as Step,
+  /** An answer is on its way. The next step allows another one. */
+  answering: false,
+});
 
 let turn = 0;
 
 /** A locked step cannot be closed, only answered. */
 export const isLocked = (step: Step) => ["progress", "downgrade", "confirm"].includes(step.kind);
 
-const show = (step: Step) => update.set({ open: true, step });
+const show = (step: Step) => update.set({ open: true, step, answering: false });
 
 export const closeUpdate = () => update.set({ open: false });
 
@@ -33,6 +38,7 @@ export async function startUpdate(device: ConnectedDevice, version: string) {
 
 /** A failed answer usually means that the update has moved on, which the next reading shows. */
 export async function answerUpdate(answer: "install" | "cancel", id?: string) {
+  update.set({ answering: true });
   try { await post(`update/${answer}`, id ? { id } : undefined); } catch { /* See above. */ }
   const lost: UpdateJob = { state: "failed", error: "the app does not answer", started: answer === "install" };
   followUpdate(await get<UpdateJob>("update").catch(() => lost));

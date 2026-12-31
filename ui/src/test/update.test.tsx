@@ -67,3 +67,21 @@ test("a running update cannot be closed", async () => {
   await press("Done");
   expect(dialog().open).toBe(false);
 });
+
+test("the install question can be answered again when the answer did not arrive", async () => {
+  const waiting = job({ state: "confirm", id: "key", warning: null });
+  serve({ "POST update/install": new Error("lost"), "GET update": waiting });
+  render(<UpdateDialog />);
+  await follow(waiting);
+  await press("Install");
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Install" }).disabled).toBe(false));
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(false);
+});
+
+test("a cancelled update cannot be continued", async () => {
+  serve({ "POST update/cancel": () => new Promise(() => {}) });
+  render(<UpdateDialog />);
+  await follow({ state: "confirm", id: "key", warning: "This version raises the level." });
+  await press("Cancel");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Continue anyway" }).disabled).toBe(true);
+});

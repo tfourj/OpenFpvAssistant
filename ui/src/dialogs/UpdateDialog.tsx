@@ -49,46 +49,43 @@ function Progress({ job }: { job: UpdateJob }) {
 }
 
 /** Asks separately before a version is installed that raises the anti-rollback level. */
-const Downgrade = ({ job }: { job: UpdateJob }) => (
+const Downgrade = ({ job, answering }: { job: UpdateJob; answering: boolean }) => (
   <>
     <Problem text={job.warning} />
     <p>The device enforces this and it cannot be undone. Nothing is installed yet.</p>
-    <button className="main" onClick={() => confirmDowngrade(job)}>Continue anyway</button>
-    <button {...focusFirst} onClick={() => answerUpdate("cancel")}>Cancel</button>
+    <button className="main" disabled={answering} onClick={() => confirmDowngrade(job)}>Continue anyway</button>
+    <button {...focusFirst} disabled={answering} onClick={() => answerUpdate("cancel")}>Cancel</button>
   </>
 );
 
-function Confirm({ job }: { job: UpdateJob }) {
-  const [answered, setAnswered] = useState(false);
-  const answer = (kind: "install" | "cancel") => () => {
-    setAnswered(true);
-    answerUpdate(kind, kind === "install" ? job.id : undefined);
-  };
-  return (
-    <>
-      <p>All files arrived. Nothing is installed yet.</p>
-      <p>
-        If the installation fails, the device should still start its old version. Once it is done, going back may not
-        be possible. Update at your own risk.
-      </p>
-      <p>The device restarts during the installation. Keep it on and connected.</p>
-      <button className="main" disabled={answered} onClick={answer("install")}>Install</button>
-      {/* A stray Enter must not install. */}
-      <button {...focusFirst} disabled={answered} onClick={answer("cancel")}>Cancel</button>
-    </>
-  );
-}
+const Confirm = ({ job, answering }: { job: UpdateJob; answering: boolean }) => (
+  <>
+    <p>All files arrived. Nothing is installed yet.</p>
+    <p>
+      If the installation fails, the device should still start its old version. Once it is done, going back may not
+      be possible. Update at your own risk.
+    </p>
+    <p>The device restarts during the installation. Keep it on and connected.</p>
+    <button className="main" disabled={answering} onClick={() => answerUpdate("install", job.id)}>Install</button>
+    {/* A stray Enter must not install. */}
+    <button {...focusFirst} disabled={answering} onClick={() => answerUpdate("cancel")}>Cancel</button>
+  </>
+);
 
 export function UpdateDialog() {
-  const { open, step } = update.use();
+  const { open, step, answering } = update.use();
   const view = () => {
     switch (step.kind) {
       case "choose": return {
         title: `Update ${nameOf(step.device.product)}`, body: <Choose device={step.device} release={step.release} />,
       };
       case "progress": return { title: titleOf(step.job), body: <Progress key={titleOf(step.job)} job={step.job} /> };
-      case "downgrade": return { title: "Downgrade will not be possible", body: <Downgrade job={step.job} /> };
-      case "confirm": return { title: `Install ${step.job.version}?`, body: <Confirm job={step.job} /> };
+      case "downgrade": return {
+        title: "Downgrade will not be possible", body: <Downgrade job={step.job} answering={answering} />,
+      };
+      case "confirm": return {
+        title: `Install ${step.job.version}?`, body: <Confirm job={step.job} answering={answering} />,
+      };
       case "done": return {
         title: "Updated",
         body: (
