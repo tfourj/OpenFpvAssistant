@@ -76,7 +76,10 @@ function describeProgress({ done, total, speed }: Download) {
   if (!total) return "Starting";
   const amount = `${megabytes(done)} of ${megabytes(total)}`;
   if (speed === null || done === total) return amount;
-  return `${amount} · ${speed ? `${megabytes(speed)}/s, ${timeLeft((total - done) / speed)}` : "Waiting for data"}`;
+  if (!speed) return `${amount} · Waiting for data`;
+  const pace = `${megabytes(speed)}/s, ${timeLeft((total - done) / speed)}`;
+  // Stays on one line.
+  return `${amount} · ${pace.replaceAll(" ", "\u00a0")}`;
 }
 
 function describeDownload(download: Download): Task {
