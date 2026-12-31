@@ -165,10 +165,11 @@ def run_real_update(folder):
         return
 
     def confirm(warning):
-        print("\nAll files arrived, nothing is installed yet. A failed installation can leave the device unusable.")
+        print("\nAll files arrived, nothing is installed yet.")
+        print("If the installation fails, the device should still start its old version. Update at your own risk.")
         if warning:
             print(warning)
-        print("Going back to the old version may not be possible. The device restarts during the installation.")
+        print("Once it is done, going back may not be possible. The device restarts during the installation.")
         return input("Type install to go on: ").strip() == "install"
 
     connected.install(package, info.serial, update_progress(), confirm)
