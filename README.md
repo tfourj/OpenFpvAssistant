@@ -19,7 +19,7 @@ for FPV goggles and air units. It does not replace the older FPV Series app.
 > **Not affiliated with DJI.** This project is not made, endorsed or supported by DJI. DJI and its product names are
 > trademarks of their owner and are used here only to say what the app works with.
 >
-> **AI Disclosure.** Majority of the code and reverse engineering to crete this repo was done with use of AI.
+> **AI Disclosure.** Most of the code and reverse engineering in this repo was done with the use of AI.
 
 ## Features
 
