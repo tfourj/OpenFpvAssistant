@@ -60,11 +60,14 @@
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 20px; }
   .cards + .head { margin-top: 32px; }
   .card {
-    display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 230px; padding: 24px;
+    position: relative; display: grid; justify-items: center; align-content: center; gap: 4px;
+    min-height: 230px; padding: 24px;
     background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
   }
   .card:hover:not(:disabled) { background: #252a2f; }
   .card svg { width: 92px; height: 92px; margin-bottom: 14px; border-radius: 20px; background: var(--tile); }
+  .card .spinner { display: none; position: absolute; top: 14px; right: 14px; }
+  #devices.reading .card .spinner { display: block; }
   .card.away svg { background: #363c43; }
   .card small { font-size: 13px; color: var(--muted); }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
@@ -265,6 +268,7 @@
     <div class="head">
       <button id="back" aria-label="Back" data-icon="back"></button>
       <h1 id="name" class="name"></h1>
+      <span id="reading" class="spinner" role="status" aria-label="Refreshing" hidden></span>
       <button id="refresh-device" class="end" data-icon="refresh">Refresh</button>
     </div>
     <section id="details" class="panel"></section>
@@ -490,8 +494,17 @@ function loadDevice() {
 const showIdle = () =>
   $("devices").replaceChildren(make("p", { className: "empty", textContent: "No device connected" }));
 
+/** Marks a connected device while it is read again. */
+function setReading(on) {
+  $("refresh").disabled = $("refresh-device").disabled = on;
+  $("devices").classList.toggle("reading", on);
+  $("reading").hidden = !on || !shown;
+}
+
 async function readDevice(reading) {
-  $("refresh").disabled = $("refresh-device").disabled = true;
+  setReading(true);
+  // A quick answer would hide the spinner before anyone sees it.
+  const visible = connected && pause(500);
   let missed = false;
   try {
     if (!connected) showSearching(ports ? "Connecting…" : "Looking for devices…");
@@ -500,7 +513,9 @@ async function readDevice(reading) {
     connected = device && { ...device, port, updates, tried, activates };
     if (device) {
       const state = [demo && "Demo", device.activated === false && "Not activated"].filter(Boolean).join(" · ");
-      $("devices").replaceChildren(card(device.product, state, () => openProduct(device.product, connected)));
+      const button = card(device.product, state, () => openProduct(device.product, connected));
+      button.append(make("span", { className: "spinner" }));
+      $("devices").replaceChildren(button);
     } else {
       if (options.find) showSearching("Waiting for a device");
       else showIdle();
@@ -515,7 +530,8 @@ async function readDevice(reading) {
   ports = portKey(await readPorts()) ?? ports;
   // It was plugged in while the search ended.
   if (missed && ports) attempts ||= 1;
-  $("refresh").disabled = $("refresh-device").disabled = false;
+  await visible;
+  setReading(false);
   if (connected) $("access").close();
   else if (ports) askAccess().catch(() => {});
   return connected;
