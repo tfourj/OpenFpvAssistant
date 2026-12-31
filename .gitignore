@@ -8,3 +8,6 @@ dist/
 # DJI's files stay out of this repo
 *.sig
 *.part
+node_modules/
+# Built from ui
+src/openfpvassistant/web/index.html

@@ -6,9 +6,10 @@ See [STRUCTURE.md](STRUCTURE.md) for the files and [protocol.md](protocol.md) fo
 
 ## Run from source
 
-You need Python 3.10 or newer.
+You need Python 3.10 or newer and Node.js 24.
 
 ```sh
+cd ui && npm ci && npm run build && cd ..
 python3 -m venv .venv
 .venv/bin/pip install -e .
 .venv/bin/openfpvassistant
@@ -16,9 +17,18 @@ python3 -m venv .venv
 
 On Windows, use `.venv\Scripts\` instead of `.venv/bin/`.
 
+Build the page again after a change in `ui`. To see changes right away instead, start the app and the page on their own,
+then open the link the app prints with port 5173 instead of 8765:
+
+```sh
+.venv/bin/openfpvassistant app --demo --port 8765 --no-browser
+cd ui && npm run dev
+```
+
 ## Test
 
 ```sh
+cd ui && npm test && cd ..
 .venv/bin/pip install -e '.[test]'
 .venv/bin/pytest
 ```
@@ -35,6 +45,7 @@ built without a tag show **test build** next to their version and do not look fo
 To build on your own system:
 
 ```sh
+cd ui && npm ci && npm run build && cd ..
 .venv/bin/pip install -e '.[package]'
 .venv/bin/pyinstaller packaging/app.spec          # on Linux, install 'pywebview[pyside6]' first
 packaging/make_dmg.sh dist OpenFpvAssistant.dmg   # only on macOS

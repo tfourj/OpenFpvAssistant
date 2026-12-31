@@ -34,7 +34,16 @@
 | `src/openfpvassistant/releases.py` | Looks for a newer version of the app on GitHub |
 | `src/openfpvassistant/server.py` | Local server behind the app window |
 | `src/openfpvassistant/window.py` | Opens the app window |
-| `src/openfpvassistant/web/index.html` | Page shown in the app window |
+| `src/openfpvassistant/web/index.html` | Page shown in the app window, built from `ui/` and not in this repo |
+| `ui/src/main.tsx`, `ui/src/App.tsx` | Start and frame of the page |
+| `ui/src/pages/` | Start page, device and firmware page, settings |
+| `ui/src/dialogs/` | Dialogs, such as sign in, activation and update |
+| `ui/src/components/` | Parts that several pages use |
+| `ui/src/state/` | What the page knows and does, such as finding devices and following downloads |
+| `ui/src/lib/` | Requests to the app, their types and small helpers |
+| `ui/src/styles.css` | Look of the page |
+| `ui/src/test/` | Tests of the page |
+| `ui/vite.config.ts` | Builds the page into one file |
 | `src/openfpvassistant/web/icon.svg` | App icon, drawn for this project |
 | `src/openfpvassistant/web/icon.png` | The same icon as the window uses it |
 | `src/openfpvassistant/cli.py` | Commands |

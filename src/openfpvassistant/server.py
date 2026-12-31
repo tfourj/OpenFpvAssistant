@@ -688,8 +688,10 @@ def _open_outside(target):
 
 def make_server(app, port=0):
     token = secrets.token_urlsafe(24)
-    page = resources.files(__package__).joinpath("web/index.html").read_bytes()
-    page = page.replace(b"{{version}}", about.label().encode())
+    file = resources.files(__package__).joinpath("web/index.html")
+    if not file.is_file():
+        raise SystemExit("the page is not built yet, run npm ci and npm run build in the ui folder")
+    page = file.read_bytes().replace(b"{{version}}", about.label().encode())
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
