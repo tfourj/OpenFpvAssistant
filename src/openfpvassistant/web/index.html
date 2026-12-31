@@ -163,8 +163,7 @@
     background: var(--accent); color: var(--on-accent);
   }
   .pill.level { background: var(--edge); color: var(--text); }
-  .pill.level.raised { background: var(--folder); color: #2b2007; }
-  .pill.level.bad { background: var(--danger); color: #2b0707; }
+  .pill.level.raised { background: var(--danger); color: #2b0707; }
   .pills { display: flex; gap: 6px; }
   .pills:empty { display: none; }
   .notes { margin: 6px 0 0; white-space: pre-line; color: var(--muted); max-width: 65ch; }
@@ -984,14 +983,16 @@ async function loadFirmware(id, device, again = false) {
 function checkRollback(version) {
   const level = levels[version];
   const current = connected?.product === product ? connected.rollback : null;
-  if (level === undefined || current == null) return { level, state: "", text: "" };
-  if (level < current) return { level, state: "bad", text: `Blocked, device needs ${current}` };
-  if (level > current) return { level, state: "raised", text: "No downgrade after this" };
-  return { level, state: "", text: "" };
+  if (level === undefined || current == null) return { level, blocked: false, text: "" };
+  if (level < current) return { level, blocked: true, text: `Blocked, device needs ${current}` };
+  if (level > current) return { level, blocked: false, text: "No downgrade after this" };
+  return { level, blocked: false, text: "" };
 }
 
-const rollbackPill = ({ level, state }) => make("span", {
-  className: `pill level ${state}`, textContent: `Rollback: ${level}`, title: "Anti-rollback level",
+/** Red for every level above 0, since the device refuses lower ones once such a version is installed. */
+const rollbackPill = ({ level }) => make("span", {
+  className: level > 0 ? "pill level raised" : "pill level",
+  textContent: `Rollback: ${level}`, title: "Anti-rollback level",
 });
 
 function releaseRow(id, release, latest, device) {
@@ -1028,7 +1029,7 @@ function installButton(release, rollback) {
   const text = saved[release.version] ? "Install" : "Download & Install";
   const button = iconButton("install", text, "get");
   button.setAttribute("aria-label", `${text} ${release.version}`);
-  button.disabled = rollback.state === "bad";
+  button.disabled = rollback.blocked;
   button.onclick = () => openUpdate(shown, release);
   return button;
 }
