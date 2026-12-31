@@ -8,3 +8,4 @@ dist/
 # DJI's files stay out of this repo
 *.sig
 *.part
+node_modules/
