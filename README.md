@@ -44,11 +44,11 @@ for FPV goggles and air units. It does not replace the older FPV Series app.
 | DJI O4 Air Unit Pro | ✅ | ✅ | 🟠 | ✅ |
 | Other DJI devices | 🟠 | 🟠 | ❌ | ❌ |
 
-| System | State |
-|---|---|
-| macOS | ✅ |
-| Windows | ✅ |
-| Linux | ✅ |
+| System | State | Tested on |
+|---|---|---|
+| macOS | ✅ | macOS 27.2.1, Apple M5 |
+| Windows | ✅ | Windows 11 25H2 |
+| Linux | ✅ | Ubuntu 26.04.1 |
 
 > [!CAUTION]
 > **DJI account.** DJI could ban the account you activate with. Downloading and updating don't need an account.
