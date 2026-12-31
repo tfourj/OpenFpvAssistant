@@ -162,7 +162,9 @@
     padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600;
     background: var(--accent); color: var(--on-accent);
   }
-  .pill.bad { background: var(--danger); color: #2b0707; }
+  .pill.level { background: var(--edge); color: var(--text); }
+  .pill.level.raised { background: var(--folder); color: #2b2007; }
+  .pill.level.bad { background: var(--danger); color: #2b0707; }
   .pills { display: flex; gap: 6px; }
   .pills:empty { display: none; }
   .notes { margin: 6px 0 0; white-space: pre-line; color: var(--muted); max-width: 65ch; }
@@ -980,13 +982,16 @@ async function loadFirmware(id, device, again = false) {
 /** Compares the anti-rollback level of a downloaded version with the connected device, which refuses lower ones. */
 function checkRollback(version) {
   const level = levels[version];
-  if (level === undefined) return { text: "", blocked: false };
   const current = connected?.product === product ? connected.rollback : null;
-  if (current == null) return { text: `Anti-rollback level ${level}`, blocked: false };
-  if (level < current) return { text: `Anti-rollback level ${level}, device needs ${current}`, blocked: true };
-  if (level > current) return { text: `Raises anti-rollback level from ${current} to ${level}`, blocked: false };
-  return { text: `Anti-rollback level ${level}, same as device`, blocked: false };
+  if (level === undefined || current == null) return { level, state: "", text: "" };
+  if (level < current) return { level, state: "bad", text: `Blocked, device needs ${current}` };
+  if (level > current) return { level, state: "raised", text: "No downgrade after this" };
+  return { level, state: "", text: "" };
 }
+
+const rollbackPill = ({ level, state }) => make("span", {
+  className: `pill level ${state}`, textContent: `Rollback: ${level}`, title: "Anti-rollback level",
+});
 
 function releaseRow(id, release, older, latest, device) {
   const details = make("div");
@@ -1009,7 +1014,7 @@ function releaseRow(id, release, older, latest, device) {
     const pills = [latest && "Latest", installed === release.version && "Installed"].filter(Boolean);
     row.querySelector(".pills").replaceChildren(
       ...pills.map(textContent => make("span", { className: "pill", textContent })),
-      ...(rollback.blocked ? [make("span", { className: "pill bad", textContent: "Rollback blocked" })] : []));
+      ...(rollback.level === undefined ? [] : [rollbackPill(rollback)]));
     const origin = release.listed === false ? "Not offered by DJI" : release.date;
     const state = [origin, saved[release.version] && "Downloaded", rollback.text];
     row.querySelector(".grow").textContent = state.filter(Boolean).join(" · ");
@@ -1029,7 +1034,7 @@ function installButton(release, rollback) {
   const text = saved[release.version] ? "Install" : "Download & Install";
   const button = iconButton("install", text, "get");
   button.setAttribute("aria-label", `${text} ${release.version}`);
-  button.disabled = rollback.blocked;
+  button.disabled = rollback.state === "bad";
   button.onclick = () => openUpdate(shown, release);
   return button;
 }

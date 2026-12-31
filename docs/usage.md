@@ -104,9 +104,9 @@ The app window keeps DJI's version list for 6 hours, and the configs it has read
 folder](#logs). **Recheck firmware** asks DJI for them anew. Versions that DJI removed from its list are shown too, but
 cannot be downloaded.
 
-Downloaded versions also show their [anti-rollback level](protocol.md#anti-rollback). With a device connected, the app
-compares it with the installed one. Versions the device would refuse are marked **Rollback blocked** and cannot be
-installed.
+Downloaded versions also show their [anti-rollback level](protocol.md#anti-rollback), such as **Rollback: 1**. With a
+device connected, the app compares it with the installed one. It is red for versions the device would refuse, which
+cannot be installed, and yellow for versions that raise the level. The app asks before it installs one of those.
 
 ## Firmware from another computer
 
