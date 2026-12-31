@@ -885,7 +885,7 @@ async function followUpdate(job) {
   } else if (job.state === "done") {
     showUpdate("Updated", false, line("The device reports that the update is done."),
       mainButton("Done", () => $("update").close()));
-    showUpdatedGoggles();
+    refreshShown();
   } else if (job.state === "failed") {
     const title = job.started ? "The update failed" : "Nothing was installed";
     showUpdate(title, false, problem(new Error(job.error)));
@@ -915,15 +915,6 @@ function showUpdateProgress(job) {
 function setProgress(bar, percent) {
   if (percent == null) bar.removeAttribute("value");
   else bar.value = percent;
-}
-
-async function showUpdatedGoggles() {
-  const before = shown;
-  const fresh = await loadDevice();
-  if (!before || shown !== before) return;
-  if (fresh?.serial !== before.serial) return closeProduct();
-  showDetails(shown = fresh);
-  markInstalled();
 }
 
 /** Reads the device of the open page again. The page closes if the device is gone. */
