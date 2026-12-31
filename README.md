@@ -18,6 +18,8 @@ for FPV goggles and air units. It does not replace the older FPV Series app.
 > [!NOTE]
 > **Not affiliated with DJI.** This project is not made, endorsed or supported by DJI. DJI and its product names are
 > trademarks of their owner and are used here only to say what the app works with.
+>
+> **AI Disclosure.** Majority of the code and reverse engineering to crete this repo was done with use of AI.
 
 ## Features
 
@@ -48,6 +50,12 @@ for FPV goggles and air units. It does not replace the older FPV Series app.
 | Windows | ✅ |
 | Linux | ✅ |
 
+> [!CAUTION]
+> **DJI account.** DJI could ban the account you activate with. Downloading and updating don't need an account.
+>
+> **Updates.** Keep the device connected and powered. If an update fails, the device should still start its old version,
+> as updates go to a second slot. Always update at your own risk!
+
 ## Install
 
 Download the file for your system from [Releases](../../releases/latest). The app is not signed by Apple or Microsoft, so
@@ -71,13 +79,23 @@ download them from DJI's server.
 2. Connect the device over USB and turn it on.
 3. Select it once it shows up in the app to see its details, activate it or install a firmware version.
 
-Activation needs a DJI account. It sends the serial number, firmware version and your DJI user ID to DJI.
-
-> [!WARNING]
-> A failed update can leave the device unusable. Keep it connected and powered until the update is done.
+Only activation needs a DJI account. It sends the serial number, firmware version and your DJI user ID to DJI.
+Downloading and installing firmware works without an account.
 
 If something fails, open **Logs** and add them to your bug report. Passwords, serial numbers, user IDs and keys are left
 out.
+
+## Analytics
+
+| App | What is collected |
+|---|---|
+| OpenFpvAssistant | Nothing. It has no analytics and no server of its own |
+| DJI Assistant 2 | If you join its Product Improvement Program, it sends DJI diagnostic and usage data every day: device and account information, how you use the app, and your operating system |
+
+The DJI Assistant 2 row is what version 2.1.43.0 says in its own settings. See also [DJI's privacy policy](https://www.dji.com/policy).
+
+OpenFpvAssistant still contacts DJI for firmware, sign in and activation, and GitHub for app updates and Zadig. They can
+see your IP address and [what is sent with each request](docs/usage.md#web-requests).
 
 ## More
 
@@ -92,13 +110,17 @@ This is not legal advice, and laws differ between countries.
 
 - The protocol was worked out by studying DJI Assistant 2 so that other software can work with the goggles. Some
   countries allow this for interoperability, such as the EU under Article 6 of Directive 2009/24/EC, with conditions.
-- DJI's terms may still forbid it. Using this app could affect your DJI account or warranty.
+- DJI's terms may still forbid it. Using this app could get your DJI account banned or affect your warranty.
 - This repo has no DJI code, firmware, keys or logos. The app reads what it needs from your own copy of DJI Assistant 2.
 - Downloaded firmware belongs to DJI. Do not share it.
 - Activation goes through DJI's own server with your account. The app does not bypass it.
 - Use it only with devices and accounts that are yours, at your own risk. There is no warranty, see [LICENSE](LICENSE).
 - The builds contain other open source software, such as libusb and, on Linux, Qt. Its licences are in
   `THIRD-PARTY-LICENSES.txt` in each build.
+
+### Legal contact
+
+For legal questions or takedown requests, write to [taj@tfourj.com](mailto:taj@tfourj.com).
 
 ## License
 
