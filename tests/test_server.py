@@ -167,6 +167,7 @@ def test_downloads_wait_for_each_other(client, monkeypatch):
         progress(4, 4)
 
     monkeypatch.setattr(firmware, "download", download)
+    client("/api/settings/downloads/1", "POST")
     for version in ("01.00.0900", "01.00.1000", "01.00.1100", "01.00.1300"):
         assert client(f"/api/firmware/zv300/download/{version}", "POST")[0] == 200
     assert reached.wait(5)
@@ -185,6 +186,61 @@ def test_downloads_wait_for_each_other(client, monkeypatch):
     go_on.set()
     assert [job["state"] for job in follow_downloads(client)] == ["stopped", "done", "done"]
     assert calls == ["01.00.0900", "01.00.1000", "01.00.1300"]
+
+
+def test_several_downloads_at_once(client, monkeypatch):
+    go_on = {f"01.00.0{number}00": threading.Event() for number in range(1, 6)}
+
+    def download(product, version, value, folder, progress, again):
+        assert go_on[version].wait(5)
+
+    def states(expected):
+        for _ in range(500):
+            found = [job["state"] for job in client.app.queue()["downloads"]]
+            if found == expected:
+                return
+            time.sleep(0.01)
+        raise AssertionError(f"still {found}")
+
+    monkeypatch.setattr(firmware, "download", download)
+    for version in go_on:
+        client(f"/api/firmware/zv300/download/{version}", "POST")
+    states(["running", "running", "waiting", "waiting", "waiting"])
+    assert json.loads(client("/api/settings/downloads/3", "POST")[1])["downloads"] == 3
+    states(["running", "running", "running", "waiting", "waiting"])
+    # The running ones go on, and none is added until fewer than the new number are left.
+    client("/api/settings/downloads/1", "POST")
+    go_on["01.00.0200"].set()
+    states(["running", "done", "running", "waiting", "waiting"])
+    go_on["01.00.0100"].set()
+    states(["done", "done", "running", "waiting", "waiting"])
+    go_on["01.00.0300"].set()
+    states(["done", "done", "done", "running", "waiting"])
+    go_on["01.00.0400"].set(), go_on["01.00.0500"].set()
+    states(["done"] * 5)
+    assert not client.app._speeds
+    for count in ("0", "5", "x"):
+        assert client(f"/api/settings/downloads/{count}", "POST")[0] == 404
+
+
+def test_speed(monkeypatch):
+    now = 100.0
+    monkeypatch.setattr(server.time, "monotonic", lambda: now)
+    speed = server.Speed()
+    assert speed.value() is None
+    # What was there before does not count.
+    speed.add(5000)
+    assert speed.value() is None
+    for _ in range(10):
+        now += 1
+        speed.add(5000 + int(now - 100) * 100)
+    assert speed.value() == 100
+    now += 2
+    assert 0 < speed.value() < 100
+    now += 10
+    assert speed.value() == 0
+    speed.add(0)
+    assert speed.value() is None
 
 
 def test_queue_goes_on_after_an_unexpected_error(client, monkeypatch):

@@ -11,8 +11,10 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import traceback
 import webbrowser
+from collections import deque
 from dataclasses import asdict
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -54,6 +56,33 @@ class Stopped(Exception):
     """The user cancelled a download."""
 
 
+class Speed:
+    """Measures how fast a download is, over the last few seconds."""
+
+    WINDOW = 5
+
+    def __init__(self):
+        self._samples = deque()
+
+    def add(self, done):
+        now = time.monotonic()
+        if self._samples and done < self._samples[-1][1]:
+            # It started over.
+            self._samples.clear()
+        if not self._samples or now - self._samples[-1][0] >= 0.2:
+            self._samples.append((now, done))
+
+    def value(self):
+        """Return the bytes per second, or None while that cannot be told yet."""
+        now = time.monotonic()
+        while len(self._samples) > 1 and self._samples[1][0] < now - self.WINDOW:
+            self._samples.popleft()
+        if not self._samples or now - self._samples[0][0] < 1:
+            return None
+        (start, before), (_, after) = self._samples[0], self._samples[-1]
+        return int((after - before) / (now - start))
+
+
 class App:
     def __init__(self, folder, service=None, demo=False, cache_folder=None, settings_file=None):
         self.folder = os.path.abspath(os.path.expanduser(folder))
@@ -68,7 +97,8 @@ class App:
         self._allowing = threading.Lock()
         self._lock = threading.Lock()
         self._queue = []
-        self._working = False
+        # Of the running downloads, by their id.
+        self._speeds = {}
         # The port the user chose, until it is gone.
         self._port = None
         self._found = None
@@ -409,7 +439,11 @@ class App:
 
     def queue(self):
         with self._lock:
-            return {"downloads": [dict(job) for job in self._queue]}
+            return {"downloads": [self._describe(job) for job in self._queue]}
+
+    def _describe(self, job):
+        speed = self._speeds.get(job["id"])
+        return job | {"speed": speed.value() if speed else None}
 
     def _find_active(self, product=None, version=None):
         """Return the downloads that are waiting or running, of one version or of all."""
@@ -419,7 +453,7 @@ class App:
         ]
 
     def start_download(self, product, version, again=False):
-        """Add a version to the queue. Downloads run one after another."""
+        """Add a version to the queue. The settings tell how many are downloaded at once."""
         folder = firmware.version_folder(self.folder, product, version)
         with self._lock:
             if self._updating():
@@ -431,9 +465,7 @@ class App:
                 "id": secrets.token_urlsafe(8), "product": product, "version": version, "folder": folder,
                 "again": again, "state": "waiting", "done": 0, "total": 0,
             })
-            if not self._working:
-                self._working = True
-                threading.Thread(target=self._work, daemon=True).start()
+            self._start_waiting()
         return self.queue()
 
     def cancel_download(self, key):
@@ -449,26 +481,39 @@ class App:
             self._queue = self._find_active()
         return self.queue()
 
-    def _work(self):
-        while True:
-            with self._lock:
-                job = next((job for job in self._queue if job["state"] == "waiting"), None)
-                if job is None:
-                    self._working = False
-                    return
-                job["state"] = "running"
-            result = self._download(job)
-            with self._lock:
-                job.update(result)
+    def choose_downloads(self, count):
+        """Change how many are downloaded at once. Those that run already are not stopped."""
+        self._settings.set("downloads", int(count))
+        with self._lock:
+            self._start_waiting()
+        return self.settings()
+
+    def _start_waiting(self):
+        """Start as many downloads as may run at once, the oldest first. The lock has to be held."""
+        waiting = [job for job in self._queue if job["state"] == "waiting"]
+        running = len(self._find_active()) - len(waiting)
+        for job in waiting[:max(0, self._settings.get()["downloads"] - running)]:
+            job["state"] = "running"
+            self._speeds[job["id"]] = Speed()
+            threading.Thread(target=self._run_download, args=(job,), daemon=True).start()
+
+    def _run_download(self, job):
+        result = self._download(job)
+        with self._lock:
+            job.update(result)
+            del self._speeds[job["id"]]
+            self._start_waiting()
 
     def _download(self, job):
         version = job["version"]
+        speed = self._speeds[job["id"]]
 
         def progress(done, total):
             with self._lock:
                 if job["state"] == "stopping":
                     raise Stopped("stopped")
                 job.update(done=done, total=total)
+                speed.add(done)
 
         try:
             value = signing.read_signing_value(self.service)
@@ -763,6 +808,7 @@ def make_server(app, port=0):
                 r"/api/settings/(find|choose|updates|beta|new_device_id)/(on|off)": app.set_option,
                 r"/api/settings/(user_agent|proxy)": lambda name: app.set_request(name, self._body()),
                 r"/api/settings/driver/(auto|winusb|dji)": app.choose_driver,
+                r"/api/settings/downloads/([1-4])": app.choose_downloads,
                 r"/api/zadig/check": app.check_zadig,
                 r"/api/zadig/download": app.download_zadig,
                 r"/api/zadig/open": app.open_zadig,
