@@ -302,7 +302,7 @@ def check_rollback(installed, package):
         raise UpdateError(f"going back to {package.version} is not possible, {levels}")
     if package.rollback > installed.rollback:
         level = f"This version raises the anti-rollback level from {installed.rollback} to {package.rollback}."
-        return f"{level} The device refuses versions with a lower level after that."
+        return f"{level} After that, going back to the installed version or others with a lower level is not possible."
     return None
 
 

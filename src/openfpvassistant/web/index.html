@@ -861,6 +861,25 @@ function updateButton(text, path, values, className = "") {
   return button;
 }
 
+/** Shows a question that is answered with Cancel by default, so a stray Enter does not install. */
+function askUpdate(title, ...content) {
+  const cancel = updateButton("Cancel", "cancel");
+  // Also after the browser opened the dialog again.
+  cancel.autofocus = true;
+  showUpdate(title, true, ...content, cancel);
+  cancel.focus();
+}
+
+/** Asks separately before a version is installed that raises the anti-rollback level. */
+const askNoDowngrade = job => askUpdate("Downgrade will not be possible", problem({ message: job.warning }),
+  line("The device enforces this and it cannot be undone. Nothing is installed yet."),
+  mainButton("Continue anyway", () => askInstall(job)));
+
+const askInstall = job => askUpdate(`Install ${job.version}?`,
+  line("All files arrived. Nothing is installed yet."), line(updateWarning),
+  line("The device restarts during the installation. Keep it on and connected."),
+  updateButton("Install", "install", { id: job.id }, "main"));
+
 async function followUpdate(job) {
   const turn = ++updateTurn;
   if (job.state !== "running") refreshSaved();
@@ -876,14 +895,8 @@ async function followUpdate(job) {
   }
   endTask("update");
   if (job.state === "confirm") {
-    const cancel = updateButton("Cancel", "cancel");
-    // A stray Enter must not install, also after the browser opened the dialog again.
-    cancel.autofocus = true;
-    showUpdate(`Install ${job.version}?`, true, line("All files arrived. Nothing is installed yet."),
-      ...(job.warning ? [line(job.warning)] : []), line(updateWarning),
-      line("The device restarts during the installation. Keep it on and connected."),
-      updateButton("Install", "install", { id: job.id }, "main"), cancel);
-    cancel.focus();
+    if (job.warning) askNoDowngrade(job);
+    else askInstall(job);
   } else if (job.state === "done") {
     showUpdate("Updated", false, line("The device reports that the update is done."),
       mainButton("Done", () => $("update").close()));
