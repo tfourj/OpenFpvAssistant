@@ -26,7 +26,7 @@ def test_no_commit_without_git(monkeypatch, tmp_path):
 def test_page_and_command_show_the_version(client, monkeypatch, capsys):
     page = client("/")[1]
     page = page.decode() if isinstance(page, bytes) else page
-    assert re.search(rf'id="version"[^>]*>v{re.escape(__version__)}', page)
+    assert re.search(rf'<meta name="version" content="v{re.escape(__version__)}', page)
     with pytest.raises(SystemExit):
         cli.main(["--version"])
     assert capsys.readouterr().out.startswith(f"OpenFpvAssistant v{__version__}")

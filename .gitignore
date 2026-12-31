@@ -9,3 +9,5 @@ dist/
 *.sig
 *.part
 node_modules/
+# Built from ui
+src/openfpvassistant/web/index.html
