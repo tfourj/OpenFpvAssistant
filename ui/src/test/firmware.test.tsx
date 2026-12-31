@@ -77,7 +77,9 @@ test("a failed check keeps the list", async () => {
 });
 
 test("a running download is shown as a task and can be cancelled", async () => {
-  const download = { id: "x", product: "zv300", version: "01.00.0900", state: "running", done: 5e6, total: 1e7 };
+  const download = {
+    id: "x", product: "zv300", version: "01.00.0900", state: "running", done: 5e6, total: 1e7, speed: 1e6,
+  };
   const asked = serve({
     ...lists, "POST firmware/zv300/download/01.00.0900": { downloads: [download] },
     "GET downloads": { downloads: [download] },
@@ -89,7 +91,7 @@ test("a running download is shown as a task and can be cancelled", async () => {
   expect(row("01.00.0900").getByRole<HTMLButtonElement>("button").disabled).toBe(true);
   expect(document.getElementById("task-percent")!.textContent).toBe("50%");
   await userEvent.click(document.getElementById("task-toggle")!);
-  expect(screen.getByText("DJI Goggles N3 · 5.0 MB of 10.0 MB")).toBeTruthy();
+  expect(screen.getByText("DJI Goggles N3 · 5.0 MB of 10.0 MB · 1.0 MB/s, 5 s left")).toBeTruthy();
   await userEvent.click(screen.getByLabelText("Cancel: Downloading 01.00.0900"));
   expect(asked.some(({ path }) => path === "POST downloads/cancel/x")).toBe(true);
   expect(document.getElementById("task-title")!.textContent).toBe("Download 01.00.0900 cancelled");

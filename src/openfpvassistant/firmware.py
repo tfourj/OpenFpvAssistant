@@ -7,8 +7,11 @@ import json
 import os
 import re
 import shutil
+import ssl
 import struct
 import tempfile
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -25,7 +28,14 @@ MODULE_PATH = "/getfile/firmware"
 APP_VERSION = "da2/csm/2.1.43.0"
 MAX_REPLY = 1024 * 1024
 CHUNK = 1024 * 1024
+# Small enough to show the progress and to stop soon on a slow connection.
+DOWNLOAD_CHUNK = 64 * 1024
 TIMEOUT = 30.0
+# Seconds before each new attempt after the connection was lost. They start over once more has arrived.
+RETRY_WAITS = (1, 2, 5, 10, 20)
+
+_claims = set()
+_claims_lock = threading.Lock()
 
 
 # The other request fields are left out of the logs, one of them is the signature.
@@ -34,6 +44,14 @@ LOGGED = ("product_id", "product_version", "module_id", "module_version", "filen
 
 class FirmwareError(Exception):
     pass
+
+
+class ConnectionLost(FirmwareError):
+    """Another attempt can go on where this one stopped."""
+
+
+class Damaged(FirmwareError):
+    """What has arrived is not the file from the config."""
 
 
 @dataclass(frozen=True)
@@ -92,9 +110,10 @@ def _open(path, query, headers=None):
             log.add("web", f"reply from {path}: HTTP {response.status}")
             yield response
     except urllib.error.HTTPError as e:
-        raise FirmwareError(f"DJI's server returned HTTP {e.code}")
-    except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as e:
-        raise FirmwareError(f"cannot reach DJI's server: {e}")
+        busy = e.code == 429 or e.code >= 500
+        raise (ConnectionLost if busy else FirmwareError)(f"DJI's server returned HTTP {e.code}")
+    except (urllib.error.URLError, ssl.SSLError, TimeoutError, ConnectionError, http.client.HTTPException) as e:
+        raise ConnectionLost(f"cannot reach DJI's server: {e}")
 
 
 def _fetch(path, query, headers=None):
@@ -247,43 +266,140 @@ def file_md5(path):
     return digest.hexdigest()
 
 
-def _download_module(product, version, module, signing_value, path, advance):
-    query = [
-        ("module_version", module.version),
-        ("product_version", version),
-        ("module_id", module.id),
-        ("token", ""),
-        ("product_id", product),
-        ("filename", module.file),
-        ("signature", _sign(signing_value, product, version, module.id, module.version)),
-        ("account", ""),
-    ]
-    digest = hashlib.md5()
-    received = 0
-    temporary = path + ".part"
+def _discard(path):
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(path)
+
+
+def _part_size(path):
     try:
-        with _open(MODULE_PATH, query) as response, open(temporary, "wb") as f:
-            while chunk := response.read(CHUNK):
-                if not received and chunk[:4] != b"IM*H":
-                    raise FirmwareError(f"DJI's server did not send {module.file}")
-                received += len(chunk)
-                if received > module.size:
-                    raise FirmwareError(f"{module.file} is larger than the config says")
-                digest.update(chunk)
-                f.write(chunk)
-                advance(len(chunk))
-        if received != module.size:
-            raise FirmwareError(f"{module.file} is incomplete")
-        if digest.hexdigest() != module.md5:
-            raise FirmwareError(f"{module.file} does not match the MD5 in the config")
-        os.replace(temporary, path)
+        return os.path.getsize(path)
+    except FileNotFoundError:
+        return 0
+
+
+def _wait(seconds, advance):
+    """Wait before the next attempt. advance is called meanwhile, so the user can still cancel."""
+    end = time.monotonic() + seconds
+    while (left := end - time.monotonic()) > 0:
+        advance(0)
+        time.sleep(min(left, 0.2))
+
+
+def _download_module(product, version, module, signing_value, path, advance):
+    """Download a file and go on where it stopped if the connection is lost.
+
+    What has arrived is kept for the next time, but not next to an older whole file, where nobody would continue it.
+    """
+    temporary = path + ".part"
+    failures = furthest = 0
+    restarted = False
+    try:
+        while True:
+            start = _part_size(temporary)
+            try:
+                _receive(product, version, module, signing_value, temporary, advance)
+                os.replace(temporary, path)
+                return
+            except Damaged:
+                _discard(temporary)
+                # The part from before may have been the damaged one.
+                if not start or restarted:
+                    raise
+                restarted = True
+                advance(-module.size)
+            except ConnectionLost as e:
+                if (size := _part_size(temporary)) > max(start, furthest):
+                    failures, furthest = 0, size
+                if failures == len(RETRY_WAITS):
+                    raise
+                log.add("web", f"{module.file}: {e}, trying again in {RETRY_WAITS[failures]} s")
+                _wait(RETRY_WAITS[failures], advance)
+                failures += 1
     finally:
-        if os.path.exists(temporary):
-            os.remove(temporary)
+        if os.path.exists(path):
+            _discard(temporary)
+
+
+def _receive(product, version, module, signing_value, temporary, advance):
+    """Get what is missing of a file and check it."""
+    received = _part_size(temporary)
+    digest = hashlib.md5()
+    if received:
+        with open(temporary, "rb") as f:
+            while chunk := f.read(CHUNK):
+                digest.update(chunk)
+    if received < module.size:
+        query = [
+            ("module_version", module.version),
+            ("product_version", version),
+            ("module_id", module.id),
+            ("token", ""),
+            ("product_id", product),
+            ("filename", module.file),
+            ("signature", _sign(signing_value, product, version, module.id, module.version)),
+            ("account", ""),
+        ]
+        headers = {"Range": f"bytes={received}-"} if received else None
+        with _open(MODULE_PATH, query, headers) as response:
+            chunk = response.read(DOWNLOAD_CHUNK)
+            if not (received and _continues(response, received, module.size)):
+                # Checked before the part is replaced, since this can also be an error message.
+                if chunk and chunk[:4] != b"IM*H":
+                    raise FirmwareError(f"DJI's server did not send {module.file}")
+                advance(-received)
+                received, digest = 0, hashlib.md5()
+            with open(temporary, "ab" if received else "wb") as f:
+                while chunk:
+                    received += len(chunk)
+                    if received > module.size:
+                        raise Damaged(f"{module.file} is larger than the config says")
+                    digest.update(chunk)
+                    f.write(chunk)
+                    advance(len(chunk))
+                    chunk = response.read(DOWNLOAD_CHUNK)
+        if received != module.size:
+            raise ConnectionLost(f"{module.file} is incomplete")
+    if digest.hexdigest() != module.md5:
+        raise Damaged(f"{module.file} does not match the MD5 in the config")
+
+
+def _continues(response, start, size):
+    """Tell if the reply goes on after the first bytes. Servers may also send the whole file again."""
+    return response.status == 206 and response.headers.get("Content-Range") == f"bytes {start}-{size - 1}/{size}"
+
+
+class _Claim:
+    """The space that something still needs on the disk."""
+
+    def __init__(self, left):
+        self.left = left
+
+
+@contextlib.contextmanager
+def _claim_space(folder, needed):
+    """Check that a download or import fits besides those that are running, and count it until it has ended."""
+    claim = _Claim(needed)
+    with _claims_lock:
+        others = sum(other.left for other in _claims)
+        if shutil.disk_usage(folder).free - others < needed:
+            besides = " besides the other downloads" if others else ""
+            raise FirmwareError(f"not enough free space, {needed:,} bytes needed{besides}")
+        _claims.add(claim)
+    try:
+        yield claim
+    finally:
+        with _claims_lock:
+            _claims.discard(claim)
 
 
 def version_folder(parent, product, version):
-    return os.path.join(parent, f"{check_product(product)}-{check_version(version)}")
+    """Return where the files of a version are, or where they will be saved."""
+    name = f"{check_product(product)}-{check_version(version)}"
+    folder = os.path.join(parent, product, name)
+    # Older versions of the app saved the versions of all products next to each other.
+    old = os.path.join(parent, name)
+    return old if not _firmware_files(folder) and _firmware_files(old) else folder
 
 
 def is_complete(folder, product, version):
@@ -309,16 +425,22 @@ def is_verified(folder, product, version):
         return False
 
 
+def _folders(parent):
+    try:
+        return os.listdir(parent)
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+
+
 def find_downloads(parent, product):
     """Return the downloaded versions of a product and whether each one is complete."""
-    found = {}
     prefix = f"{check_product(product)}-"
-    with contextlib.suppress(FileNotFoundError):
-        for name in os.listdir(parent):
-            folder, version = os.path.join(parent, name), name.removeprefix(prefix)
-            if name.startswith(prefix) and VERSION.fullmatch(version) and _firmware_files(folder):
-                found[version] = is_complete(folder, product, version)
-    return found
+    names = {*_folders(parent), *_folders(os.path.join(parent, product))}
+    versions = {name.removeprefix(prefix) for name in names if name.startswith(prefix)}
+    folders = {version: version_folder(parent, product, version) for version in versions if VERSION.fullmatch(version)}
+    return {
+        version: is_complete(folder, product, version) for version, folder in folders.items() if _firmware_files(folder)
+    }
 
 
 def read_levels(parent, product, versions):
@@ -336,12 +458,17 @@ def read_levels(parent, product, versions):
 def find_files(parent):
     """Return the paths of all downloaded files, for each folder of a version."""
     found = {}
-    with contextlib.suppress(FileNotFoundError, NotADirectoryError):
-        for name in os.listdir(parent):
-            version = name.rpartition("-")[2]
-            if VERSION.fullmatch(version) and (paths := _firmware_files(os.path.join(parent, name))):
-                found[name] = paths
-    return found
+    for name in _folders(parent):
+        folder = os.path.join(parent, name)
+        if VERSION.fullmatch(name.rpartition("-")[2]):
+            found[folder] = _firmware_files(folder)
+        else:
+            for version in _folders(folder):
+                product, _, number = version.rpartition("-")
+                if product == name and VERSION.fullmatch(number):
+                    path = os.path.join(folder, version)
+                    found[path] = _firmware_files(path)
+    return {folder: paths for folder, paths in found.items() if paths}
 
 
 def _firmware_files(folder):
@@ -355,8 +482,12 @@ def remove(folder):
     """Delete a downloaded version. Anything else in its folder stays."""
     for path in _firmware_files(folder):
         os.remove(path)
+    # Only empty folders can be removed this way. The one of the product goes with its last version.
     with contextlib.suppress(OSError):
         os.rmdir(folder)
+        parent, name = os.path.split(folder)
+        if name.startswith(f"{os.path.basename(parent)}-"):
+            os.rmdir(parent)
 
 
 def import_version(parent, files, read, products, claim):
@@ -382,9 +513,11 @@ def import_version(parent, files, read, products, claim):
     if not modules or any(sizes[file] != module.size for file, module in modules.items()):
         raise FirmwareError(f"the files do not belong to {version}, or are incomplete")
     os.makedirs(parent, exist_ok=True)
-    if shutil.disk_usage(parent).free < sum(module.size for module in modules.values()):
-        raise FirmwareError("not enough free space")
-    with tempfile.TemporaryDirectory(prefix="import-", dir=parent) as temporary:
+    needed = sum(module.size for module in modules.values())
+    with (
+        _claim_space(parent, needed) as space,
+        tempfile.TemporaryDirectory(prefix="import-", dir=parent) as temporary,
+    ):
         for file, size in files[1:]:
             # Other files that were chosen too are only read over.
             path = os.path.join(temporary, file) if file in modules else os.devnull
@@ -393,6 +526,8 @@ def import_version(parent, files, read, products, claim):
                 for chunk in _read_file(file, size, read):
                     digest.update(chunk)
                     f.write(chunk)
+                    if file in modules:
+                        space.left -= len(chunk)
             if file in modules and digest.hexdigest() != modules[file].md5:
                 raise FirmwareError(f"{file} is damaged or from another version")
         with open(os.path.join(temporary, f"{product}.cfg.sig"), "wb") as f:
@@ -417,7 +552,8 @@ def _read_file(name, size, read):
 def download(product, version, signing_value, folder, progress=lambda done, total: None, again=False):
     """Download a version. A module is kept only when its size and MD5 match the config.
 
-    Files that are already there are kept, unless again is set. Then each one is replaced once the new one is checked.
+    A file that was not finished before is continued. Files that are already there are kept, unless again is set.
+    Then each one is replaced once the new one is checked.
     """
     raw, config = fetch_config(product, version, signing_value)
     os.makedirs(folder, exist_ok=True)
@@ -426,20 +562,23 @@ def download(product, version, signing_value, folder, progress=lambda done, tota
     ready = set()
     if not again:
         ready = {m.id for m in modules if os.path.exists(paths[m.id]) and file_md5(paths[m.id]) == m.md5}
+    missing = [m for m in modules if m.id not in ready]
+    for module in missing:
+        if _part_size(paths[module.id] + ".part") > module.size:
+            _discard(paths[module.id] + ".part")
     total = sum(m.size for m in modules)
-    done = sum(m.size for m in modules if m.id in ready)
-    if shutil.disk_usage(folder).free < total - done:
-        raise FirmwareError(f"not enough free space, {total - done:,} bytes needed")
+    done = total - sum(m.size - _part_size(paths[m.id] + ".part") for m in missing)
 
-    def advance(size):
-        nonlocal done
-        done += size
+    with _claim_space(folder, total - done) as claim:
+        def advance(size):
+            nonlocal done
+            done += size
+            claim.left = total - done
+            progress(done, total)
+
         progress(done, total)
-
-    progress(done, total)
-    with open(os.path.join(folder, f"{product}.cfg.sig"), "wb") as f:
-        f.write(raw)
-    for module in modules:
-        if module.id not in ready:
+        with open(os.path.join(folder, f"{product}.cfg.sig"), "wb") as f:
+            f.write(raw)
+        for module in missing:
             _download_module(product, version, module, signing_value, paths[module.id], advance)
     return config

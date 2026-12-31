@@ -5,7 +5,7 @@ import type { DriverChoice, WindowsAccess } from "../../lib/types";
 import { forgetPorts } from "../../state/devices";
 import { refreshStatus } from "../../state/settings";
 import { checkZadig, downloadZadig, openZadig, runZadig, updateZadig, zadig } from "../../state/zadig";
-import { Row } from "./common";
+import { ChoiceRow, Row } from "./common";
 
 const driverNames: Record<DriverChoice, string> = { auto: "Automatic", winusb: "WinUSB", dji: "DJI Assistant 2" };
 
@@ -86,28 +86,15 @@ export function DriverStatus({ access }: { access: WindowsAccess }) {
 
 /** Lets the user choose the driver on Windows. */
 export function DriverOption({ access }: { access: WindowsAccess }) {
-  const [chosen, setChosen] = useState(access.chosen);
-  const [busy, setBusy] = useState(false);
   const choose = async (value: string) => {
-    setBusy(true);
     try {
-      setChosen((await post<WindowsAccess>(`settings/driver/${value}`)).chosen);
+      const { chosen } = await post<WindowsAccess>(`settings/driver/${value}`);
       // It is tried with this driver.
       forgetPorts();
-    } catch { /* The old choice stays. */ }
-    setBusy(false);
-    refreshStatus();
+      return chosen;
+    } finally { refreshStatus(); }
   };
   return (
-    <li className="row">
-      <span className="grow">USB driver</span>
-      <span className="choices" role="group" aria-label="USB driver">
-        {Object.entries(driverNames).map(([value, text]) => (
-          <button key={value} aria-pressed={value === chosen} disabled={busy} onClick={() => choose(value)}>
-            {text}
-          </button>
-        ))}
-      </span>
-    </li>
+    <ChoiceRow text="USB driver" choices={Object.entries(driverNames)} chosen={access.chosen} onChoose={choose} />
   );
 }

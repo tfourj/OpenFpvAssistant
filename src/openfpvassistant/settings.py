@@ -8,6 +8,8 @@ from .account import write_private
 
 
 DRIVERS = ("auto", "winusb", "dji")
+# How many versions are downloaded at once.
+MAX_DOWNLOADS = 4
 CHECKS = {"user_agent": outgoing.check_user_agent, "proxy": outgoing.check_proxy}
 
 
@@ -21,6 +23,8 @@ def _is_checked(check, value):
 def _is_valid(name, value):
     if name == "driver":
         return value in DRIVERS
+    if name == "downloads":
+        return type(value) is int and 1 <= value <= MAX_DOWNLOADS
     if name in CHECKS:
         return value is None or _is_checked(CHECKS[name], value)
     return type(value) is (str if name == "skipped" else bool)
@@ -32,7 +36,10 @@ class Settings:
     def __init__(self, path=None, beta=False):
         self._path = path
         self._lock = threading.Lock()
-        self._values = {"find": True, "choose": False, "updates": True, "beta": beta, "skipped": None, "driver": "auto"}
+        self._values = {
+            "find": True, "choose": False, "updates": True, "beta": beta, "skipped": None, "driver": "auto",
+            "downloads": 2,
+        }
         # A demo has no path, but its requests use what was chosen before.
         self._values |= outgoing.chosen()
         for name, value in self._load().items():

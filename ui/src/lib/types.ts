@@ -65,6 +65,8 @@ export interface Download {
   state: JobState;
   done: number;
   total: number;
+  /** Bytes per second, null while that cannot be told. */
+  speed: number | null;
   error?: string;
 }
 
@@ -131,6 +133,8 @@ export interface WindowsAccess {
 export type UsbAccess = LinuxAccess | WindowsAccess | null;
 
 export interface Settings {
+  /** How many versions are downloaded at once. */
+  downloads: number;
   find: boolean;
   choose: boolean;
   updates: boolean;

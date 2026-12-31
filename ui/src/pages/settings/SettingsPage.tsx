@@ -3,7 +3,7 @@ import { Icon } from "../../components/Icon";
 import { loadDevice } from "../../state/devices";
 import { closeSettings } from "../../state/navigation";
 import { showSettings } from "../../state/settings";
-import { DeviceRows, ReleaseRows, RequestRows, StatusRows, StorageRows } from "./sections";
+import { DeviceRows, DownloadRows, ReleaseRows, RequestRows, StatusRows, StorageRows } from "./sections";
 
 export function SettingsPage() {
   const [busy, setBusy] = useState(false);
@@ -27,6 +27,8 @@ export function SettingsPage() {
       </section>
       <div className="head"><h2>Devices</h2></div>
       <section className="panel"><ul id="device-rows"><DeviceRows /></ul></section>
+      <div className="head"><h2>Downloads</h2></div>
+      <section className="panel"><ul id="download-rows"><DownloadRows /></ul></section>
       <div className="head"><h2>Storage</h2></div>
       <section className="panel"><ul id="storage-rows" aria-live="polite"><StorageRows /></ul></section>
       <div className="head"><h2>Web requests</h2></div>
