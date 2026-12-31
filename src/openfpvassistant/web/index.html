@@ -159,6 +159,7 @@
     padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600;
     background: var(--accent); color: var(--on-accent);
   }
+  .pill.bad { background: var(--danger); color: #2b0707; }
   .pills { display: flex; gap: 6px; }
   .pills:empty { display: none; }
   .notes { margin: 6px 0 0; white-space: pre-line; color: var(--muted); max-width: 65ch; }
@@ -393,6 +394,8 @@ let previous = null;
 let connected = null;
 // Versions of the open product on this computer and whether each one is complete.
 let saved = {};
+// The anti-rollback level of each of them, if its config tells.
+let levels = {};
 let showLabel = "";
 // The release on the connected goggles, if they are the open product and it is known.
 let installed = null;
@@ -932,6 +935,7 @@ async function loadFirmware(id, device, again = false) {
     else $("checked").textContent = describeCheck(checked);
     if (again && shown) showDetails(shown);
     saved = downloads.versions;
+    levels = downloads.levels;
     showLabel = downloads.show;
     content = make("ul");
     const latest = releases.find(release => release.listed);
@@ -955,6 +959,17 @@ async function loadFirmware(id, device, again = false) {
   markInstalled();
 }
 
+/** Compares the anti-rollback level of a downloaded version with the connected device, which refuses lower ones. */
+function checkRollback(version) {
+  const level = levels[version];
+  if (level === undefined) return { text: "", blocked: false };
+  const current = connected?.product === product ? connected.rollback : null;
+  if (current == null) return { text: `Anti-rollback level ${level}`, blocked: false };
+  if (level < current) return { text: `Anti-rollback level ${level}, device needs ${current}`, blocked: true };
+  if (level > current) return { text: `Raises anti-rollback level from ${current} to ${level}`, blocked: false };
+  return { text: `Anti-rollback level ${level}, same as device`, blocked: false };
+}
+
 function releaseRow(id, release, older, latest, device) {
   const details = make("div");
   const row = make("div", { className: "row" },
@@ -972,16 +987,18 @@ function releaseRow(id, release, older, latest, device) {
   if (!device || device.updates) row.append(actions);
   const item = make("li", {}, row);
   item.showSaved = () => {
+    const rollback = checkRollback(release.version);
     const pills = [latest && "Latest", installed === release.version && "Installed"].filter(Boolean);
     row.querySelector(".pills").replaceChildren(
-      ...pills.map(textContent => make("span", { className: "pill", textContent })));
+      ...pills.map(textContent => make("span", { className: "pill", textContent })),
+      ...(rollback.blocked ? [make("span", { className: "pill bad", textContent: "Rollback blocked" })] : []));
     const origin = release.listed === false ? "Not offered by DJI" : release.date;
-    const state = [origin, saved[release.version] && "Downloaded"];
+    const state = [origin, saved[release.version] && "Downloaded", rollback.text];
     row.querySelector(".grow").textContent = state.filter(Boolean).join(" · ");
     // DJI does not send versions it does not list. Files that are saved can still be installed and managed.
     const usable = release.listed || (device ? saved[release.version] : release.version in saved);
     if (!usable) actions.replaceChildren();
-    else actions.replaceChildren(...device ? [installButton(release)] : fileButtons(id, release, details));
+    else actions.replaceChildren(...device ? [installButton(release, rollback)] : fileButtons(id, release, details));
   };
   item.showSaved();
   const notes = release.notes.replace(/^•\s*/gm, "• ");
@@ -990,10 +1007,11 @@ function releaseRow(id, release, older, latest, device) {
   return item;
 }
 
-function installButton(release) {
+function installButton(release, rollback) {
   const text = saved[release.version] ? "Install" : "Download & Install";
   const button = iconButton("install", text, "get");
   button.setAttribute("aria-label", `${text} ${release.version}`);
+  button.disabled = rollback.blocked;
   button.onclick = () => openUpdate(shown, release);
   return button;
 }
@@ -1067,9 +1085,10 @@ async function refreshSaved() {
   const id = product;
   if (!id) return;
   try {
-    const { versions } = await api(`firmware/${id}/downloads`);
+    const downloaded = await api(`firmware/${id}/downloads`);
     if (product !== id) return;
-    saved = versions;
+    saved = downloaded.versions;
+    levels = downloaded.levels;
     showSavedRows();
   } catch { /* The buttons stay as they were, the app reports an error when one is used. */ }
 }
