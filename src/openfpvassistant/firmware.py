@@ -321,6 +321,18 @@ def find_downloads(parent, product):
     return found
 
 
+def read_levels(parent, product, versions):
+    """Return the anti-rollback level of each downloaded version. Those whose config does not tell are left out."""
+    levels = {}
+    for version in versions:
+        path = os.path.join(version_folder(parent, product, version), f"{product}.cfg.sig")
+        with contextlib.suppress(OSError, FirmwareError), open(path, "rb") as f:
+            config = parse_config(f.read())
+            if config.version == version and config.rollback is not None:
+                levels[version] = config.rollback
+    return levels
+
+
 def find_files(parent):
     """Return the paths of all downloaded files, for each folder of a version."""
     found = {}

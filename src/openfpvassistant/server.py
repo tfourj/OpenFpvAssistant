@@ -91,10 +91,10 @@ class App:
                 if self._port and self._port not in [port["name"] for port in list_connected()]:
                     self._port = None
                 found = use_connected(Device, lambda device: (device.port, connected.read(device)), self._port)
-        port, (info, release) = found or (None, (None, None))
+        port, (info, release, rollback) = found or (None, (None, None, None))
         updates = bool(info and info.serial) and (self.demo or info.product in update.REAL_PRODUCTS)
         tried = self.demo or bool(info and info.product in update.TRIED_PRODUCTS)
-        device = asdict(info) | {"release": release} if info else None
+        device = asdict(info) | {"release": release, "rollback": rollback} if info else None
         activates = bool(info and info.product in activation.PRODUCT_TYPES)
         return {
             "device": device, "port": port, "demo": self.demo, "updates": updates, "tried": tried,
@@ -296,9 +296,10 @@ class App:
         return {"before": before, "after": after, "exact": exact}
 
     def downloads(self, product):
-        """Return the downloaded versions and whether each one is complete."""
+        """Return the downloaded versions, whether each one is complete, and their anti-rollback levels."""
         show = FILE_MANAGERS.get(sys.platform, OTHER_FILE_MANAGER)[1]
-        return {"versions": firmware.find_downloads(self.folder, product), "show": show}
+        versions = firmware.find_downloads(self.folder, product)
+        return {"versions": versions, "levels": firmware.read_levels(self.folder, product, versions), "show": show}
 
     def show_download(self, product, version):
         folder = firmware.version_folder(self.folder, product, version)
