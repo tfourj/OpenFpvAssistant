@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { get } from "./lib/api";
@@ -18,7 +19,9 @@ async function findDevices() {
   watchDevices();
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+const root = createRoot(document.getElementById("root")!);
+// Dialogs wait for each other, so the page has to be there before the first answer.
+flushSync(() => root.render(<App />));
 openFiles().catch(() => {});
 loadAccount();
 findDevices();
