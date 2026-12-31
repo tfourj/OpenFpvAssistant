@@ -1,10 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { App } from "../App";
 import { devices } from "../state/devices";
 import { checkRollback } from "../state/firmware";
-import { openProduct } from "../state/navigation";
+import { closeProduct, openProduct } from "../state/navigation";
 import { device, release, serve } from "./app";
 
 const lists = {
@@ -94,4 +94,21 @@ test("a running download is shown as a task and can be cancelled", async () => {
   expect(asked.some(({ path }) => path === "POST downloads/cancel/x")).toBe(true);
   expect(document.getElementById("task-title")!.textContent).toBe("Download 01.00.0900 cancelled");
   expect(document.getElementById("task-panel")!.hidden).toBe(false);
+});
+
+test("an import goes on while another page is open", async () => {
+  let answer = (_: unknown) => {};
+  serve({ ...lists, "POST firmware-import": () => new Promise(resolve => { answer = resolve; }) });
+  render(<App />);
+  await userEvent.upload(document.querySelector<HTMLInputElement>("#import-files")!, new File(["x"], "a.cfg.sig"));
+  const button = () => screen.getByRole<HTMLButtonElement>("button", { name: "Import files" });
+  expect(button().disabled).toBe(true);
+  act(() => openProduct("zv300"));
+  act(() => closeProduct());
+  expect(button().disabled).toBe(true);
+  act(() => openProduct("zv300"));
+  await act(async () => answer(new Error("a file is missing")));
+  act(() => closeProduct());
+  expect(await screen.findByText("a file is missing")).toBeTruthy();
+  expect(button().disabled).toBe(false);
 });

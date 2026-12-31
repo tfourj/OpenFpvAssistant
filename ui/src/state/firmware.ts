@@ -22,6 +22,9 @@ export const firmware = createStore({
   checks: 0,
 });
 
+/** The import of files, which goes on while another page is open. */
+export const importing = createStore({ busy: false, error: null as string | null });
+
 const knownReleases = new Map<string, Promise<FoundRelease>>();
 
 /** Finds the installed release: the device tells it, or it is looked up by its firmware module, once for each. */
@@ -115,8 +118,17 @@ export function checkRollback(level: number | undefined, current: number | null)
   return { level, blocked: false, text: "No downgrade after this" };
 }
 
-/** Sends the files of one version that was copied from another computer, the config first. */
+/** Imports the files of one version that was copied from another computer. */
 export async function importFiles(chosen: File[]) {
+  importing.set({ busy: chosen.length > 0, error: null });
+  if (!chosen.length) return;
+  try { await sendFiles(chosen); }
+  catch (error) { importing.set({ error: messageOf(error) }); }
+  importing.set({ busy: false });
+}
+
+/** The config goes first. */
+async function sendFiles(chosen: File[]) {
   const isConfig = (file: File) => Number(file.name.endsWith(".cfg.sig"));
   const files = [...chosen].sort((a, b) => isConfig(b) - isConfig(a));
   const list = encodeURIComponent(JSON.stringify(files.map(file => [file.name, file.size])));

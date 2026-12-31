@@ -1,10 +1,9 @@
-import { useRef, useState, type ChangeEvent } from "react";
+import { useRef, type ChangeEvent } from "react";
 import { Card, Problem, Spinner } from "../components/common";
 import { Icon } from "../components/Icon";
-import { messageOf } from "../lib/api";
 import { names } from "../lib/format";
 import { devices, loadDevice } from "../state/devices";
-import { importFiles } from "../state/firmware";
+import { importFiles, importing } from "../state/firmware";
 import { openProduct } from "../state/navigation";
 import { openPorts } from "../state/ports";
 
@@ -23,19 +22,14 @@ function ConnectedDevice() {
   );
 }
 
-function ImportButton({ onError }: { onError: (text: string | null) => void }) {
+function ImportButton() {
   const input = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
-  const chosen = async ({ target }: ChangeEvent<HTMLInputElement>) => {
+  const { busy } = importing.use();
+  const chosen = ({ target }: ChangeEvent<HTMLInputElement>) => {
     const files = [...target.files ?? []];
     // The same files can be chosen again after an error.
     target.value = "";
-    onError(null);
-    if (!files.length) return;
-    setBusy(true);
-    try { await importFiles(files); }
-    catch (error) { onError(messageOf(error)); }
-    setBusy(false);
+    importFiles(files);
   };
   return (
     <>
@@ -49,7 +43,7 @@ function ImportButton({ onError }: { onError: (text: string | null) => void }) {
 
 export function Home() {
   const { reading, options } = devices.use();
-  const [importError, setImportError] = useState<string | null>(null);
+  const { error } = importing.use();
   return (
     <div id="home">
       <div className="head">
@@ -62,9 +56,9 @@ export function Home() {
       <div id="devices" className={reading ? "cards reading" : "cards"} aria-live="polite"><ConnectedDevice /></div>
       <div className="head">
         <h2>Firmware browser</h2>
-        <ImportButton onError={setImportError} />
+        <ImportButton />
       </div>
-      <div id="import-error" role="alert"><Problem text={importError} /></div>
+      <div id="import-error" role="alert"><Problem text={error} /></div>
       <div id="products" className="cards">
         {Object.keys(names).map(id => <Card key={id} product={id} away onOpen={() => openProduct(id)} />)}
       </div>
