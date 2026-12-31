@@ -13,6 +13,9 @@ export default defineConfig({
     target: ["safari16.4", "chrome118"],
   },
   // The backend for "npm run dev": openfpvassistant app --demo --port 8765 --no-browser
-  server: { proxy: { "/api": { target: "http://127.0.0.1:8765", changeOrigin: true } } },
+  server: {
+    // The app prints a link with this address.
+    host: "127.0.0.1",
+    proxy: { "/api": { target: "http://127.0.0.1:8765", changeOrigin: true } } },
   test: { environment: "jsdom", setupFiles: "src/test/setup.ts" },
 });
