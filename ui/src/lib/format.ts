@@ -16,6 +16,12 @@ export function bytes(size: number) {
   return size ? Math.ceil(size / 1e3) + " KB" : "Empty";
 }
 
+export function timeLeft(seconds: number) {
+  if (seconds < 60) return `${Math.max(1, Math.ceil(seconds))} s left`;
+  const minutes = Math.ceil(seconds / 60);
+  return minutes < 60 ? `${minutes} min left` : `${Math.floor(minutes / 60)} h ${minutes % 60} min left`;
+}
+
 export function describeCheck(seconds: number) {
   const time = new Date(seconds * 1000);
   const today = time.toDateString() === new Date().toDateString();

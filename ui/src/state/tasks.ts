@@ -1,5 +1,5 @@
 import { get, post } from "../lib/api";
-import { megabytes, nameOf, pause } from "../lib/format";
+import { megabytes, nameOf, pause, timeLeft } from "../lib/format";
 import { createStore } from "../lib/store";
 import type { Download, JobState } from "../lib/types";
 import { refreshSaved } from "./firmware";
@@ -72,13 +72,19 @@ export async function during<T>(title: string, promise: Promise<T>): Promise<T> 
   }
 }
 
+function describeProgress({ done, total, speed }: Download) {
+  if (!total) return "Starting";
+  const amount = `${megabytes(done)} of ${megabytes(total)}`;
+  if (speed === null || done === total) return amount;
+  return `${amount} · ${speed ? `${megabytes(speed)}/s, ${timeLeft((total - done) / speed)}` : "Waiting for data"}`;
+}
+
 function describeDownload(download: Download): Task {
   const { id, product, version, state, done, total, error } = download;
-  const amount = total ? `${megabytes(done)} of ${megabytes(total)}` : "Starting";
   return {
     key: id,
     title: `${downloadTitles[state] ?? "Download"} ${version}`,
-    detail: [nameOf(product), error ?? downloadStates[state] ?? amount].join(" · "),
+    detail: [nameOf(product), error ?? downloadStates[state] ?? describeProgress(download)].join(" · "),
     state,
     percent: total ? Math.floor(done * 100 / total) : null,
     cancel: ["waiting", "running"].includes(state) ? () => { changeDownloads(`cancel/${id}`); } : undefined,

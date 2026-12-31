@@ -12,7 +12,7 @@ export const release = (version: string, listed: boolean | null = true): Release
 
 export const settings: Settings = {
   find: true, choose: false, updates: true, beta: false, test: false, skipped: null, new_device_id: false,
-  user_agent: null, proxy: null,
+  user_agent: null, proxy: null, downloads: 2,
 };
 
 export const job = (values: Partial<UpdateJob>): UpdateJob => ({ state: "running", version: "01.00.1500", ...values });

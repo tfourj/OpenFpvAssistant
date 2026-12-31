@@ -11,7 +11,7 @@ import { openFiles } from "../../state/files";
 import { findNewer, openRelease, release } from "../../state/release";
 import { showSettings, useSection } from "../../state/settings";
 import { loadZadig } from "../../state/zadig";
-import { ErrorRow, OptionRow, Row, Value, type ValueState } from "./common";
+import { ChoiceRow, ErrorRow, OptionRow, Row, Value, type ValueState } from "./common";
 import { DriverOption, DriverStatus } from "./UsbDriver";
 
 const fileSources = { installed: "From DJI Assistant 2", saved: "Saved in the app", chosen: "From your own copy" };
@@ -79,6 +79,22 @@ export function DeviceRows() {
       <OptionRow name="choose" text="Choose device manually" on={settings.choose} onChanged={applyOptions} />
       {access?.system === "windows" && <DriverOption access={access} />}
     </>
+  );
+}
+
+const downloadCounts = ["1", "2", "3", "4"].map((count): [string, string] => [count, count]);
+
+const chooseDownloads = async (count: string) =>
+  String((await post<Settings>(`settings/downloads/${count}`)).downloads);
+
+export function DownloadRows() {
+  const { value: settings, error } = useSection("downloads", loadSettings);
+  if (error) return <ErrorRow text={error} />;
+  if (!settings) return null;
+  return (
+    <ChoiceRow
+      text="Downloads at once" choices={downloadCounts} chosen={String(settings.downloads)} onChoose={chooseDownloads}
+    />
   );
 }
 

@@ -42,6 +42,19 @@ test("an option that cannot be saved goes back", async () => {
   expect(option.checked).toBe(false);
 });
 
+test("the number of downloads can be chosen", async () => {
+  open(null, { "POST settings/downloads/4": { ...settings, downloads: 4 } });
+  const row = await rowOf("Downloads at once");
+  const button = (name: string) => row.getByRole<HTMLButtonElement>("button", { name });
+  expect(button("2").getAttribute("aria-pressed")).toBe("true");
+  await userEvent.click(button("4"));
+  await waitFor(() => expect(button("4").getAttribute("aria-pressed")).toBe("true"));
+  // One that cannot be saved does not count.
+  await userEvent.click(button("1"));
+  await waitFor(() => expect(button("1").disabled).toBe(false));
+  expect(button("4").getAttribute("aria-pressed")).toBe("true");
+});
+
 test("a proxy that is refused can be corrected", async () => {
   open(null, {
     "POST settings/proxy": (body: string) =>
